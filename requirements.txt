@@ -1,0 +1,18 @@
+# requirements.txt
+pandas
+beautifulsoup4
+lxml
+langdetect
+tqdm
+regex
+
+discord.py
+python-dotenv
+aiohttp
+
+sentence-transformers
+pinecone
+
+torch
+transformers
+

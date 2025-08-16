@@ -1,0 +1,27 @@
+# Byte-compiled / cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Virtual environments
+.venv/
+venv/
+
+# Env files / secrets
+.env
+.env.local
+.env.*
+
+# Data / outputs
+scraped_data/
+examples/*.csv
+*.csv
+*.json
+*.db
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

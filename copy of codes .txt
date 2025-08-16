@@ -1,0 +1,1468 @@
+# scrape_arxiv_selenium.py
+import os
+import csv
+import math
+import time
+from datetime import datetime
+from selenium import webdriver
+from selenium.webdriver.chrome.service import Service
+from selenium.webdriver.common.by import By
+from selenium.webdriver.chrome.options import Options
+
+# ─── CONFIG ────────────────────────────────────────────────────────────────────
+OUTPUT_FOLDER   = "scraped_data"
+OUTPUT_CSV_FILE = "arxiv_papers.csv"
+MAX_PAPERS      = 20000        # Total to scrape
+PAGE_SIZE       = 25          # arXiv shows 25 results per page by default
+SEARCH_QUERY    = "cat:cs.LG+OR+cat:cs.CR+OR+blockchain+OR+deep+learning" # 2020 time line forward
+RETRY_LIMIT     = 3
+DELAY_SECONDS   = 2           # Polite delay between requests
+# ────────────────────────────────────────────────────────────────────────────────
+
+BASE_SEARCH_URL = (
+    "https://arxiv.org/search/"
+    f"?query={SEARCH_QUERY}"
+    "&searchtype=all"
+    f"&size={PAGE_SIZE}"
+    "&order=-announced_date_first"
+)
+
+def safe_make_folder(folder):
+    os.makedirs(folder, exist_ok=True)
+
+
+def init_csv(filepath):
+    if not os.path.exists(filepath):
+        with open(filepath, "w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(["url","title","abstract","authors","published","category","read_time"])
+
+
+def estimate_read_time(text, wpm=200):
+    words = len(text.split())
+    minutes = max(1, math.ceil(words / wpm))
+    return f"{minutes} min"
+
+
+def parse_date(raw):
+    try:
+        parts = raw.replace('Submitted', '').strip()
+        return datetime.strptime(parts, '%d %b %Y').date().isoformat()
+    except Exception:
+        return ''
+
+
+def extract_page_results(driver):
+    results = []
+    items = driver.find_elements(By.CSS_SELECTOR, 'li.arxiv-result')
+    for li in items:
+        try:
+            url = li.find_element(By.CSS_SELECTOR, 'p.list-title a').get_attribute('href')
+            title = li.find_element(By.CSS_SELECTOR, 'p.title').text.strip().replace('\n', ' ')
+
+            # Attempt full abstract, fallback to short if missing
+            try:
+                abs_elem = li.find_element(By.CSS_SELECTOR, 'span.abstract-full')
+                raw_abs = abs_elem.get_attribute('innerText')
+            except:
+                raw_abs = li.find_element(By.CSS_SELECTOR, 'span.abstract-short').text
+            abstract = raw_abs.replace('▼ less', '').replace('▲ more', '').strip().replace('\n', ' ')
+
+            authors = '; '.join([a.text for a in li.find_elements(By.CSS_SELECTOR, 'p.authors a')])
+
+            meta = li.find_element(By.CSS_SELECTOR, 'p.is-size-7').text
+            published = ''
+            if 'Submitted' in meta:
+                for part in meta.split(';'):
+                    if 'Submitted' in part:
+                        published = parse_date(part)
+                        break
+
+            category = li.find_element(By.CSS_SELECTOR, 'span.tag.is-small').text.strip()
+            results.append({
+                'url': url,
+                'title': title,
+                'abstract': abstract,
+                'authors': authors,
+                'published': published,
+                'category': category
+            })
+        except Exception as e:
+            print(f"⚠️ Error parsing result: {e}")
+    return results
+
+
+def scrape_arxiv():
+    safe_make_folder(OUTPUT_FOLDER)
+    csv_path = os.path.join(OUTPUT_FOLDER, OUTPUT_CSV_FILE)
+    init_csv(csv_path)
+
+    # Setup Selenium WebDriver (headless Chrome)
+    chrome_opts = Options()
+    # Suppress Chrome logging
+    chrome_opts.add_argument('--disable-logging')
+    chrome_opts.add_argument('--log-level=3')
+    chrome_opts.add_argument('--headless')
+    chrome_opts.add_argument('--no-sandbox')
+    chrome_opts.add_argument('--disable-dev-shm-usage')
+
+    # Redirect chromedriver logs to null
+    service = Service(log_path=os.devnull)
+    driver = webdriver.Chrome(service=service, options=chrome_opts)
+
+    scraped = 0
+    page_num = 0
+
+    while scraped < MAX_PAPERS:
+        offset = page_num * PAGE_SIZE
+        url = BASE_SEARCH_URL + f"&start={offset}"
+        print(f"🌐 Loading page {page_num+1} (offset {offset}): {url}")
+
+        # Retry logic for page load
+        for attempt in range(1, RETRY_LIMIT + 1):
+            try:
+                driver.get(url)
+                time.sleep(DELAY_SECONDS)
+                break
+            except Exception as e:
+                print(f"❌ Error loading page (attempt {attempt}): {e}")
+                if attempt == RETRY_LIMIT:
+                    print("🚫 Max retries reached. Exiting.")
+                    driver.quit()
+                    return
+                time.sleep(DELAY_SECONDS * attempt)
+
+        results = extract_page_results(driver)
+        if not results:
+            print("✅ No more results found; stopping.")
+            break
+
+        to_take = min(len(results), MAX_PAPERS - scraped)
+        batch = results[:to_take]
+
+        # Write to CSV
+        with open(csv_path, 'a', newline='', encoding='utf-8') as f:
+            writer = csv.writer(f)
+            for r in batch:
+                rt = estimate_read_time(r['abstract'])
+                writer.writerow([
+                    r['url'], r['title'], r['abstract'],
+                    r['authors'], r['published'], r['category'], rt
+                ])
+
+        scraped += to_take
+        print(f"✅ Scraped {scraped}/{MAX_PAPERS} papers so far.")
+        if to_take < len(results):
+            break
+        page_num += 1
+
+    driver.quit()
+    print(f"\n🎉 Done! Total papers scraped: {scraped}")
+    print(f"➡️ CSV saved at: {csv_path}")
+
+
+if __name__ == "__main__":
+    scrape_arxiv()
+
+
+
+
+
+
+
+# clean_arxiv_csv.py
+import argparse
+import os
+import shutil
+import re
+import sys
+import hashlib
+from datetime import datetime
+
+import pandas as pd
+
+# optional dependencies
+try:
+    from bs4 import BeautifulSoup
+    _HAS_BS4 = True
+except Exception:
+    _HAS_BS4 = False
+
+try:
+    from langdetect import detect
+    _HAS_LANGDETECT = True
+except Exception:
+    _HAS_LANGDETECT = False
+
+try:
+    from tqdm import tqdm
+    tqdm.pandas()
+    _HAS_TQDM = True
+except Exception:
+    _HAS_TQDM = False
+
+# -------------------------- Helper functions --------------------------
+
+RE_CONTROL = re.compile(r"[\x00-\x1F\x7F]+")
+RE_TIMESTAMP = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b")
+RE_NUMERIC_LINE = re.compile(r"^\s*\d+\s*$", flags=re.MULTILINE)
+RE_BRACKET_NOISE = re.compile(r"\[.*?\]|\(.*?\)", flags=re.IGNORECASE | re.DOTALL)
+RE_MULTIPLE_WHITESPACE = re.compile(r"\s{2,}")
+RE_DOLLAR_INLINE = re.compile(r"\$(?:[^$\\]|\\.)*\$")
+RE_DOUBLE_DOLLAR = re.compile(r"\$\$(?:.|\n)*?\$\$")
+RE_LATEX_ENV = re.compile(r"\\begin\{.*?\}.*?\\end\{.*?\}", flags=re.DOTALL)
+RE_LATEX_BRACK = re.compile(r"\\\[.*?\\\]", flags=re.DOTALL)
+RE_CITATION = re.compile(r"\[\d+(?:,\s*\d+)*\]")
+RE_FILLERS = re.compile(r"\b(?:um|uh|you know|i mean|sort of|kind of|like)\b", flags=re.IGNORECASE)
+
+NOISE_WORDS_IN_BRACKETS = [
+    'music', 'applause', 'laughs', 'laughter', 'noise', 'silence', 'crosstalk', 'breathing', 'cheering'
+]
+
+CATEGORY_MAP = {
+    'ml': 'machine_learning',
+    'machine learning': 'machine_learning',
+    'ml.ai': 'machine_learning',
+    'cs.ai': 'artificial_intelligence',
+    'cs': 'computer_science'
+}
+
+
+def sha1_text(s: str) -> str:
+    return hashlib.sha1(s.encode('utf-8')).hexdigest()
+
+
+def strip_html(text: str) -> str:
+    if not text:
+        return text
+    if _HAS_BS4:
+        return BeautifulSoup(text, 'lxml').get_text(separator=' ')
+    # fallback regex (less robust)
+    return re.sub(r'<[^>]+>', ' ', text)
+
+
+def remove_latex(text: str) -> str:
+    if not text:
+        return text
+    t = RE_DOUBLE_DOLLAR.sub(' ', text)
+    t = RE_DOLLAR_INLINE.sub(' ', t)
+    t = RE_LATEX_ENV.sub(' ', t)
+    t = RE_LATEX_BRACK.sub(' ', t)
+    return t
+
+
+def remove_timestamps_and_indices(text: str) -> str:
+    t = RE_TIMESTAMP.sub(' ', text)
+    t = RE_NUMERIC_LINE.sub(' ', t)
+    return t
+
+
+def remove_bracket_stage_noises(text: str) -> str:
+    # remove bracketed noises if they match known patterns like [music], (applause)
+    def _bracket_filter(m):
+        inner = m.group(0)[1:-1].lower()
+        for w in NOISE_WORDS_IN_BRACKETS:
+            if w in inner:
+                return ' '
+        # otherwise keep it (return original) but most bracketed tokens are noise -> remove
+        return ' '
+
+    # aggressively remove common bracketed noises
+    t = re.sub(r"\[.*?\]|\(.*?\)", _bracket_filter, text, flags=re.DOTALL)
+    return t
+
+
+def remove_control_chars(text: str) -> str:
+    return RE_CONTROL.sub(' ', text)
+
+
+def normalize_whitespace(text: str) -> str:
+    if text is None:
+        return text
+    t = text
+    t = t.replace('\u00a0', ' ')
+    t = RE_MULTIPLE_WHITESPACE.sub(' ', t)
+    return t.strip()
+
+
+def clean_text_pipeline(raw: str, remove_fillers: bool = False) -> str:
+    if not raw or not isinstance(raw, str):
+        return ''
+    s = raw
+    s = strip_html(s)
+    s = remove_latex(s)
+    s = remove_timestamps_and_indices(s)
+    s = remove_bracket_stage_noises(s)
+    s = RE_CITATION.sub(' ', s)
+    s = remove_control_chars(s)
+    if remove_fillers:
+        s = RE_FILLERS.sub(' ', s)
+    s = normalize_whitespace(s)
+    return s
+
+
+def normalize_authors(raw: str) -> str:
+    if pd.isna(raw):
+        return ''
+    s = str(raw).strip()
+    if not s:
+        return ''
+    # unify common separators ; | and multiple spaces
+    s = re.sub(r'[;|\\/]+', ',', s)
+    # replace multiple commas/spaces
+    s = re.sub(r'\s*,\s*', ', ', s)
+    s = re.sub(r'\s+', ' ', s)
+    # trim each author
+    parts = [p.strip() for p in s.split(',') if p.strip()]
+    return ', '.join(parts)
+
+
+def normalize_category(raw: str) -> str:
+    if pd.isna(raw):
+        return ''
+    s = str(raw).strip().lower()
+    s = s.replace(' ', '_')
+    s = s.replace('/', '_')
+    s = CATEGORY_MAP.get(s, s)
+    return s
+
+
+# -------------------------- Main pipeline --------------------------
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description='Clean arXiv CSV for embeddings')
+    p.add_argument('input_csv', nargs='?', default='./scraped_data/arxiv_papers.csv', help='path to source CSV (run on a COPY). If omitted, defaults to ./scraped_data/arxiv_papers.csv')
+    p.add_argument('--output', '-o', default='./scraped_data/arxiv_papers_cleaned.csv', help='output CSV path (default: ./scraped_data/arxiv_papers_cleaned.csv)')
+    p.add_argument('--drop-read-time', dest='drop_read_time', action='store_true', help='drop read_time column if present')
+    p.add_argument('--min-words', type=int, default=20, help='minimum words required in text')
+    p.add_argument('--lang', type=str, default=None, help='if set, detect language and drop non-matching rows (e.g. en)')
+    p.add_argument('--remove-fillers', action='store_true', help='remove filler words (um, uh, like, etc)')
+    p.add_argument('--sample-size', type=int, default=100, help='how many rows to sample for QA CSV')
+    p.add_argument('--force-encoding', type=str, default='utf-8', help='encoding to use when reading/writing')
+    p.add_argument('--no-lang-detect', action='store_true', help='do not attempt language detection even if langdetect is installed')
+    # default to dropping read_time to match common expectations; pass --no-lang-detect to skip language detection
+    p.set_defaults(drop_read_time=True)
+    args = p.parse_args(argv)
+
+    input_csv = args.input_csv
+    if not os.path.exists(input_csv):
+        print('ERROR: input file not found:', input_csv)
+        sys.exit(2)
+
+    # 1) Make a safe copy
+    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    base_copy = os.path.splitext(os.path.basename(input_csv))[0] + '_raw_copy_' + timestamp + '.csv'
+    copy_path = os.path.join(os.path.dirname(input_csv), base_copy)
+    print('Making a safe copy:', copy_path)
+    shutil.copy2(input_csv, copy_path)
+
+    # 2) Read CSV
+    print('Loading CSV (this may take a while for large files) ...')
+    df = pd.read_csv(input_csv, encoding=args.force_encoding, on_bad_lines='skip')
+    original_count = len(df)
+    print(f'Rows loaded: {original_count}')
+
+    # keep backup of original index
+    df = df.reset_index().rename(columns={'index': 'original_row_index'})
+
+    # 2) Drop completely empty / irrelevant columns
+    if 'published' in df.columns:
+        df = df.drop(columns=['published'])
+        print('Dropped column: published')
+    if args.drop_read_time and 'read_time' in df.columns:
+        df = df.drop(columns=['read_time'])
+        print('Dropped column: read_time')
+
+    # 3) Deduplicate - first pass by URL
+    if 'url' in df.columns:
+        # normalize url column a bit
+        df['url'] = df['url'].astype(str).str.strip()
+        # mark obviously missing urls as empty string
+        df.loc[df['url'].isin(['nan', 'None', 'NoneType']), 'url'] = ''
+        before = len(df)
+        df = df.drop_duplicates(subset=['url'], keep='first')
+        after = len(df)
+        print(f'Deduped by url: {before - after} rows removed')
+    else:
+        print('No url column found -> skipping url dedupe')
+
+    # Also dedupe by exact title + abstract for rows where url is empty
+    df['title'] = df.get('title', '').astype(str)
+    df['abstract'] = df.get('abstract', '').astype(str)
+
+    mask_no_url = df['url'].fillna('').astype(str) == ''
+    if mask_no_url.any():
+        before = len(df)
+        # create compound key
+        df['title_abstract_key'] = (df['title'].fillna('') + '\n' + df['abstract'].fillna('')).str.strip()
+        # dedupe only those with empty url
+        # strategy: keep first occurrence of each key
+        df = df.drop_duplicates(subset=['title_abstract_key', 'url'], keep='first')
+        after = len(df)
+        print(f'Deduped by title+abstract for rows without url: {before - after} rows removed (global change)')
+        df = df.drop(columns=['title_abstract_key'])
+
+    # 4) Remove rows with no usable text (title+abstract < min words)
+    # 5) Create/standardize text field
+    def make_text_row(row):
+        t = ''
+        title = (row.get('title') or '')
+        abstract = (row.get('abstract') or '')
+        title = str(title).strip()
+        abstract = str(abstract).strip()
+        if title and abstract:
+            t = title + '\n\n' + abstract
+        elif abstract:
+            t = abstract
+        elif title:
+            t = title
+        else:
+            t = ''
+        return t
+
+    df['text_raw'] = df.apply(make_text_row, axis=1)
+
+    # drop rows with empty text_raw
+    before = len(df)
+    df = df[df['text_raw'].str.strip().astype(bool)]
+    after = len(df)
+    print(f'Removed {before - after} rows with empty title+abstract')
+
+    # compute raw word counts
+    df['raw_word_count'] = df['text_raw'].apply(lambda s: len(str(s).split()))
+
+    before = len(df)
+    df = df[df['raw_word_count'] >= args.min_words]
+    after = len(df)
+    print(f'Removed {before - after} rows with < {args.min_words} words in title+abstract')
+
+    # 6) Clean the text content
+    print('Cleaning text content ...')
+    if _HAS_TQDM:
+        df['text'] = df['text_raw'].progress_apply(lambda s: clean_text_pipeline(s, remove_fillers=args.remove_fillers))
+    else:
+        df['text'] = df['text_raw'].apply(lambda s: clean_text_pipeline(s, remove_fillers=args.remove_fillers))
+
+    # ensure non-empty
+    before = len(df)
+    df = df[df['text'].str.strip().astype(bool)]
+    after = len(df)
+    print(f'Removed {before - after} rows where cleaned text became empty')
+
+    # recompute word/char counts
+    df['text_word_count'] = df['text'].apply(lambda s: len(str(s).split()))
+    df['text_char_count'] = df['text'].apply(lambda s: len(str(s)))
+
+    # 7) Handle filler/frequent noise: already optional during cleaning
+
+    # 8) Language detection
+    if args.lang and _HAS_LANGDETECT and not args.no_lang_detect:
+        print('Detecting language for each row ...')
+        def detect_lang_safe(s):
+            try:
+                return detect(s)
+            except Exception:
+                return ''
+
+        if _HAS_TQDM:
+            df['language'] = df['text'].progress_apply(detect_lang_safe)
+        else:
+            df['language'] = df['text'].apply(detect_lang_safe)
+
+        before = len(df)
+        df = df[df['language'] == args.lang]
+        after = len(df)
+        print(f'Removed {before - after} rows that were not language={args.lang}')
+    else:
+        if args.lang and not _HAS_LANGDETECT and not args.no_lang_detect:
+            print('langdetect not installed — skipping language detection. If you want it, pip install langdetect')
+        df['language'] = ''
+
+    # 9) Normalize metadata fields
+    if 'url' in df.columns:
+        df['url'] = df['url'].astype(str).str.strip()
+        # mark urls that do not start with http(s)
+        df['url_valid_like'] = df['url'].str.lower().str.startswith('http')
+
+    if 'authors' in df.columns:
+        df['authors'] = df['authors'].apply(normalize_authors)
+    else:
+        df['authors'] = ''
+
+    if 'category' in df.columns:
+        df['category'] = df['category'].apply(normalize_category)
+    else:
+        df['category'] = ''
+
+    # 10) Flag extremes and edge-cases
+    df['flag_long_text'] = df['text_word_count'] > 2500
+    df['flag_short_abstract'] = df['abstract'].apply(lambda s: len(str(s).split()) if s else 0) < 20
+
+    # 11) Final dedupe & near-duplicate check
+    print('Final dedupe using SHA1(text) ...')
+    df['text_sha1'] = df['text'].apply(sha1_text)
+    before = len(df)
+    df = df.drop_duplicates(subset=['text_sha1'], keep='first')
+    after = len(df)
+    print(f'Removed {before - after} duplicate texts (sha1)')
+
+    # 12) QA sampling
+    sample_n = min(args.sample_size, len(df))
+    if sample_n > 0:
+        sample_df = df.sample(sample_n, random_state=42)
+        sample_csv = os.path.splitext(args.output)[0] + '_sample_for_QA.csv'
+        sample_df.to_csv(sample_csv, index=False, encoding=args.force_encoding)
+        print(f'Saved QA sample ({sample_n} rows) -> {sample_csv}')
+
+    # 13) Save outputs
+    # define output columns
+    out_cols = ['url', 'title', 'authors', 'category', 'text', 'language', 'original_row_index',
+                'text_word_count', 'text_char_count', 'flag_long_text', 'flag_short_abstract']
+    # ensure columns exist
+    for c in out_cols:
+        if c not in df.columns:
+            df[c] = ''
+
+    df_out = df[out_cols]
+    df_out.to_csv(args.output, index=False, encoding=args.force_encoding)
+    print('Saved cleaned CSV ->', args.output)
+
+    # print short summary
+    final_count = len(df_out)
+    print('\nSummary:')
+    print('  original rows:    ', original_count)
+    print('  final rows:       ', final_count)
+    print('  dropped rows:     ', original_count - final_count)
+    print('\nQuick checks:')
+    print('  text column exists and non-empty for all rows:', df_out['text'].str.strip().astype(bool).all())
+    print('  sample saved for QA:', sample_n, 'rows')
+    print('\nDone. If you want, I can now help with chunking & embedding the cleaned CSV.')
+
+
+if __name__ == '__main__':
+    main()
+
+
+
+
+
+#embed_chunks_to_pinecone.py
+"""
+
+
+Usage:
+  # set your Pinecone API key in env (recommended)
+  $env:PINECONE_API_KEY="your api key"
+
+  python embed_chunks_to_pinecone.py \
+      --csv scraped_data/arxiv_papers_cleaned.csv \
+      --index your pinecone embedding index \
+      --batch 50 \
+      --chunk_size 1500 \
+      --overlap 300
+
+
+Notes:
+- Uses local embeddings (sentence-transformers all-MiniLM-L6-v2) => no OpenAI/Gemini required.
+- Make sure `pip install sentence-transformers pinecone tqdm pandas` is run in your venv.
+"""
+
+import os
+import json
+import math
+import argparse
+from typing import List, Dict, Any, Tuple
+import pandas as pd
+from tqdm import tqdm
+
+# embedding
+from sentence_transformers import SentenceTransformer
+
+# attempt robust pinecone imports (support multiple client versions)
+PC_CLIENT_MODE = None
+try:
+    # try modern import first
+    from pinecone import Pinecone, ServerlessSpec  # modern
+    PC_CLIENT_MODE = "modern"
+except Exception:
+    try:
+        import pinecone  # legacy style or v7 with different API
+        PC_CLIENT_MODE = "legacy"
+    except Exception:
+        raise SystemExit("pinecone client not installed. Install with: pip install pinecone-client OR pip install pinecone")
+
+# -------------- DEFAULT CONFIG --------------
+EMBED_MODEL = "all-MiniLM-L6-v2"
+EMBED_DIM = 384
+DEFAULT_BATCH = 50           # upsert batch size (vectors per request)
+DEFAULT_CHUNK_SIZE = 1500    # chars per chunk
+DEFAULT_OVERLAP = 300        # chars overlap
+ID_OUTFILE = "vector_ids.json"
+# --------------------------------------------
+
+def chunk_text(text: str, chunk_size: int = DEFAULT_CHUNK_SIZE, overlap: int = DEFAULT_OVERLAP) -> List[str]:
+    """Split text into overlapping chunks (character-based)."""
+    if not text:
+        return []
+    text = text.strip()
+    if len(text) <= chunk_size:
+        return [text]
+    chunks = []
+    start = 0
+    step = chunk_size - overlap
+    while start < len(text):
+        end = start + chunk_size
+        chunk = text[start:end]
+        chunks.append(chunk)
+        if end >= len(text):
+            break
+        start += step
+    return chunks
+
+def get_text_from_row(row: pd.Series) -> str:
+    """Prefer 'text' column (cleaned text). If not present use title + abstract."""
+    if "text" in row and pd.notna(row["text"]) and str(row["text"]).strip():
+        return str(row["text"])
+    title = str(row.get("title", "") or "")
+    abstract = str(row.get("abstract", "") or "")
+    combined = (title + "\n\n" + abstract).strip()
+    return combined
+
+# ---------------- Pinecone abstraction ----------------
+class PineconeAdapter:
+    def __init__(self, api_key: str, index_name: str, dimension: int):
+        self.api_key = api_key
+        self.index_name = index_name
+        self.dimension = dimension
+        self._pc = None
+        self._index = None
+        self._init_client()
+
+    def _init_client(self):
+        if PC_CLIENT_MODE == "modern":
+            # modern usage (Pinecone class)
+            from pinecone import Pinecone, ServerlessSpec
+            self._pc = Pinecone(api_key=self.api_key)
+            # check list
+            try:
+                idx_list = self._pc.list_indexes()
+                # modern list_indexes might return list of dicts or object. try to normalize
+                names = []
+                for x in idx_list:
+                    if isinstance(x, dict) and "name" in x:
+                        names.append(x["name"])
+                    elif isinstance(x, str):
+                        names.append(x)
+                exists = self.index_name in names
+            except Exception:
+                # fallback: try call and assume exists = False
+                exists = False
+
+            if not exists:
+                try:
+                    self._pc.create_index(
+                        name=self.index_name,
+                        dimension=self.dimension,
+                        metric="cosine",
+                        spec=ServerlessSpec(cloud="aws", region="your pinecone environment/region") #your pinecone environment/region
+                    )
+                    print(f"✅ Created index '{self.index_name}' (modern client).")
+                except Exception as e:
+                    print("Warning: Could not create index automatically (modern).", e)
+
+            self._index = self._pc.Index(self.index_name)
+
+        else:
+            # legacy pinecone import
+            import pinecone
+            # legacy expects pinecone.init(...) or similar
+            try:
+                pinecone.init(api_key=self.api_key)
+            except Exception:
+                # some versions don't require init, try continue
+                pass
+            # create index if not exists
+            try:
+                existing = pinecone.list_indexes()
+                if self.index_name not in existing:
+                    pinecone.create_index(name=self.index_name, dimension=self.dimension, metric="cosine")
+                    print(f"✅ Created index '{self.index_name}' (legacy client).")
+            except Exception as e:
+                print("Warning: could not ensure index existence (legacy).", e)
+            self._index = pinecone.Index(self.index_name)
+
+    def upsert(self, vectors: List[Dict[str, Any]]):
+        """
+        Accepts list of dicts of form {"id": id, "values": [floats], "metadata": {...}}
+        Adapts to client version.
+        """
+        if PC_CLIENT_MODE == "modern":
+            # modern expects index.upsert(vectors=list_of_dicts)
+            try:
+                self._index.upsert(vectors=vectors)
+            except Exception as e:
+                # fallback: convert to tuples
+                tuples = [(v["id"], v["values"], v.get("metadata")) for v in vectors]
+                self._index.upsert(vectors=tuples)
+        else:
+            # legacy expects tuples list
+            tuples = [(v["id"], v["values"], v.get("metadata")) for v in vectors]
+            self._index.upsert(vectors=tuples)
+
+# ---------------- main pipeline ----------------
+def main(args):
+    csv_path = args.csv
+    index_name = args.index
+    batch_size = args.batch
+    chunk_size = args.chunk_size
+    overlap = args.overlap
+    api_key = args.pinecone_key or os.getenv("PINECONE_API_KEY")
+
+    if not api_key:
+        raise SystemExit("Provide Pinecone API key via --pinecone-key or PINECONE_API_KEY env var.")
+
+    print("Loading cleaned CSV:", csv_path)
+    df = pd.read_csv(csv_path, on_bad_lines="skip")
+    print(f"Loaded {len(df)} rows.")
+
+    # initialize embed model
+    print("Loading embedding model:", EMBED_MODEL)
+    embed_model = SentenceTransformer(EMBED_MODEL)
+
+    # prepare adapter
+    print("Initializing Pinecone client (mode:", PC_CLIENT_MODE, ")")
+    pca = PineconeAdapter(api_key=api_key, index_name=index_name, dimension=EMBED_DIM)
+
+    next_id_list = []
+    total_chunks = 0
+
+    # We'll collect vectors per batch
+    batch_vectors = []
+
+    # iterate rows
+    for idx, row in tqdm(df.reset_index().iterrows(), total=len(df), desc="Rows"):
+        orig_index = int(row.get("original_row_index", row["index"])) if "original_row_index" in row or "index" in row else int(idx)
+        title = str(row.get("title", "") or "")
+        url = str(row.get("url", "") or "")
+        raw_text = get_text_from_row(row)
+        if not raw_text or not raw_text.strip():
+            continue
+
+        # chunk
+        chunks = chunk_text(raw_text, chunk_size=chunk_size, overlap=overlap)
+        total_chunks += len(chunks)
+
+        # Embed chunks in small batches for memory
+        # We'll process chunk-by-chunk but group for embedding to be efficient
+        CHUNK_EMBED_BATCH = 64
+        for i in range(0, len(chunks), CHUNK_EMBED_BATCH):
+            sub = chunks[i:i+CHUNK_EMBED_BATCH]
+            embeddings = embed_model.encode(sub, show_progress_bar=False)
+            # ensure list of lists
+            try:
+                emb_list = [e.tolist() for e in embeddings]
+            except Exception:
+                # embeddings might already be list-like
+                emb_list = [list(map(float, e)) for e in embeddings]
+
+            for j, emb in enumerate(emb_list):
+                chunk_index = i + j
+                chunk_text_val = sub[j]
+                # metadata: keep text but cap length (to avoid huge payloads). If you want full text, consider storing externally.
+                MAX_META_TEXT = 3000
+                meta_text = chunk_text_val if len(chunk_text_val) <= MAX_META_TEXT else chunk_text_val[:MAX_META_TEXT] + "..."
+                metadata = {
+                    "title": title,
+                    "url": url,
+                    "original_row_index": int(orig_index),
+                    "chunk_index": int(chunk_index),
+                    "text_word_count": len(chunk_text_val.split()),
+                    "text_char_count": len(chunk_text_val),
+                    "text": meta_text
+                }
+                vec_id = f"{orig_index}_chunk_{chunk_index}"
+                # prepare vector dict
+                vdict = {"id": vec_id, "values": emb, "metadata": metadata}
+                batch_vectors.append(vdict)
+                next_id_list.append(vec_id)
+
+                # if batch full -> upsert
+                if len(batch_vectors) >= batch_size:
+                    print(f"Uploading batch of {len(batch_vectors)} vectors...")
+                    pca.upsert(batch_vectors)
+                    batch_vectors = []
+
+    # upload remaining
+    if batch_vectors:
+        print(f"Uploading final batch of {len(batch_vectors)} vectors...")
+        pca.upsert(batch_vectors)
+        batch_vectors = []
+
+    # save ids
+    print(f"Done. Total chunks created: {total_chunks}. Saving {len(next_id_list)} vector ids to {ID_OUTFILE}")
+    with open(ID_OUTFILE, "w", encoding="utf-8") as f:
+        json.dump(next_id_list, f, indent=2)
+
+    print("✅ All done. Verify in Pinecone console or run an inspect script.")
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description="Chunk, embed locally, and upsert to Pinecone")
+    p.add_argument("--csv", "-c", default="scraped_data/arxiv_papers_cleaned.csv", help="Path to cleaned CSV")
+    p.add_argument("--index", "-i", default="your pinecone embedding index", help="Pinecone index name to create/use")
+    p.add_argument("--pinecone-key", "-k", default=None, help="Pinecone API key (or set env PINECONE_API_KEY)")
+    p.add_argument("--batch", "-b", type=int, default=DEFAULT_BATCH, help="Upsert batch size (vectors per request)")
+    p.add_argument("--chunk_size", type=int, default=DEFAULT_CHUNK_SIZE, help="Chunk size in characters")
+    p.add_argument("--overlap", type=int, default=DEFAULT_OVERLAP, help="Chunk overlap in characters")
+    args = p.parse_args()
+    main(args)
+
+
+
+
+
+
+
+
+
+
+
+#rag_local_qa.py
+"""
+Local RAG with Pinecone + local LLM (llama.cpp) and STREAMING support.
+
+Exposes:
+    initialize_once() -> "OK" | "ERROR:..."
+    answer_question(question, history=None) -> str
+    stream_answer(question, history=None) -> generator[str]
+"""
+import os
+import json
+import traceback
+from typing import List, Dict, Any, Optional, Generator
+import threading
+
+# ===== CONFIG =====
+OPTIONAL_HARDCODED_KEY = None  # for local testing only
+PINECONE_INDEX = "your pinecone index"
+EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "all-MiniLM-L6-v2")
+
+# Path to your local model (Q4_K_M recommended for your specs)
+LOCAL_MODEL_PATH = "your llm path"
+
+# llama.cpp defaults (tune if needed)
+N_CTX = int(os.environ.get("LOCAL_LLM_CTX", "4096"))
+N_THREADS = int(os.environ.get("LOCAL_LLM_THREADS", "6"))
+N_GPU_LAYERS = int(os.environ.get("LOCAL_LLM_GPU_LAYERS", "0"))  # set 0 if no GPU offload
+MAX_TOKENS = int(os.environ.get("LOCAL_LLM_MAX_TOKENS", "512"))
+TEMPERATURE = float(os.environ.get("LOCAL_LLM_TEMPERATURE", "0.7"))
+STOP_TOKENS = ["User:", "Question:", "\n\nQuestion:"]
+
+# ===== Internal state =====
+_models_initialized = False
+_init_lock = threading.Lock()
+_embed_model = None
+_index = None
+_pc = None
+_local_llm = None
+
+
+def _init_pinecone(api_key: str):
+    """
+    Initialize pinecone and return an Index object.
+    Handles two common SDK styles:
+      - modern: import pinecone; pinecone.init(...); pinecone.Index(name)
+      - older: from pinecone import Pinecone; Pinecone(api_key=...).Index(name)
+    """
+    try:
+        import pinecone
+        pinecone.init(api_key=api_key)
+        return pinecone.Index(PINECONE_INDEX)
+    except Exception:
+        try:
+            # fallback to alternate API
+            from pinecone import Pinecone
+            pc = Pinecone(api_key=api_key)
+            return pc.Index(PINECONE_INDEX)
+        except Exception as e:
+            raise RuntimeError(f"Pinecone initialization failed: {e}")
+
+
+def init_models_and_index():
+    """Lazy initialize embedding model, Pinecone index, and local LLM."""
+    global _models_initialized, _embed_model, _index, _pc, _local_llm
+
+    # double-checked locking to be thread-safe during cold start
+    if _models_initialized:
+        return
+    with _init_lock:
+        if _models_initialized:
+            return
+
+        try:
+            from sentence_transformers import SentenceTransformer
+            # llama_cpp import deferred
+            from llama_cpp import Llama
+        except Exception as e:
+            raise RuntimeError(f"Required library import failed: {e}")
+
+        # --- Pinecone ---
+        pine_key = OPTIONAL_HARDCODED_KEY or os.environ.get("PINECONE_API_KEY")
+        if not pine_key:
+            raise RuntimeError("PINECONE_API_KEY not set (and no OPTIONAL_HARDCODED_KEY provided).")
+
+        # Initialize and obtain Index
+        _index = _init_pinecone(pine_key)
+
+        # --- Embeddings ---
+        _embed_model = SentenceTransformer(EMBEDDING_MODEL)
+
+        # --- Local LLM ---
+        if not os.path.exists(LOCAL_MODEL_PATH):
+            raise RuntimeError(f"Local model not found at: {LOCAL_MODEL_PATH}")
+
+        _local_llm = Llama(
+            model_path=LOCAL_MODEL_PATH,
+            n_ctx=N_CTX,
+            n_threads=N_THREADS,
+            n_gpu_layers=N_GPU_LAYERS
+        )
+
+        _models_initialized = True
+
+
+def initialize_once() -> str:
+    try:
+        init_models_and_index()
+        return "OK"
+    except Exception as e:
+        tb = traceback.format_exc()
+        return f"ERROR: {e}\n{tb}"
+
+
+def _retrieve_context(query: str, top_k=6) -> str:
+    if not _models_initialized:
+        init_models_and_index()
+    # sentence-transformers returns numpy arrays -> convert to list
+    qvec = _embed_model.encode(query)
+    try:
+        qvec = qvec.tolist()
+    except Exception:
+        # already list-like
+        pass
+
+    # Query index
+    resp = _index.query(vector=qvec, top_k=top_k, include_metadata=True)
+    matches = getattr(resp, "matches", None) or resp.get("matches", [])
+    contexts = []
+    for m in matches:
+        meta = {}
+        if hasattr(m, "metadata"):
+            meta = m.metadata
+        elif isinstance(m, dict):
+            meta = m.get("metadata", {})
+        else:
+            try:
+                meta = dict(m)
+            except Exception:
+                meta = {}
+
+        if not meta:
+            continue
+        txt = meta.get("text") or (meta.get("title", "") + "\n\n" + meta.get("abstract", ""))
+        if txt:
+            contexts.append(txt)
+    return "\n\n".join(contexts)
+
+
+def _build_prompt(question: str, context: str) -> str:
+    return (
+        "You are a helpful AI assistant. Use ONLY the provided context to answer clearly and concisely.\n"
+        "If the answer isn't in the context, say you don't know.\n\n"
+        f"Question: {question}\n\n"
+        f"Context:\n{context}\n\n"
+        "Answer:"
+    )
+
+
+def answer_question(question: str, history: Optional[List[Dict[str, Any]]] = None) -> str:
+    """Non-streaming call (used as a fallback)"""
+    try:
+        if not _models_initialized:
+            init_models_and_index()
+    except Exception as e:
+        return f"[ERROR] Initialization failed: {e}\n\nTraceback:\n{traceback.format_exc()}"
+
+    qtext = question
+    if history:
+        history_text = "\n".join(f"{h['role']}: {h['content']}" for h in history[-5:])
+        qtext = f"{history_text}\nuser: {question}"
+
+    context = _retrieve_context(qtext, top_k=6)
+    if not context.strip():
+        return "I couldn't find relevant context for your question."
+
+    prompt = _build_prompt(question, context)
+
+    try:
+        out = _local_llm(
+            prompt,
+            max_tokens=MAX_TOKENS,
+            stop=STOP_TOKENS,
+            temperature=TEMPERATURE
+        )
+        # llama_cpp returns a dict with choices
+        text = out.get("choices", [{}])[0].get("text", "") if isinstance(out, dict) else str(out)
+        return text.strip()
+    except Exception as e:
+        return f"[ERROR] Local model inference failed: {e}\n\nTraceback:\n{traceback.format_exc()}"
+
+
+def stream_answer(question: str, history: Optional[List[Dict[str, Any]]] = None) -> Generator[str, None, None]:
+    """
+    Streaming generator: yields small text deltas as they arrive from the local LLM.
+    Designed for Discord 'edit message as we go' updates.
+    """
+    try:
+        if not _models_initialized:
+            init_models_and_index()
+    except Exception as e:
+        yield f"[ERROR] Initialization failed: {e}\n\nTraceback:\n{traceback.format_exc()}"
+        return
+
+    qtext = question
+    if history:
+        history_text = "\n".join(f"{h['role']}: {h['content']}" for h in history[-5:])
+        qtext = f"{history_text}\nuser: {question}"
+
+    context = _retrieve_context(qtext, top_k=6)
+    if not context.strip():
+        yield "I couldn't find relevant context for your question."
+        return
+
+    prompt = _build_prompt(question, context)
+
+    try:
+        # llama-cpp returns an iterator of chunks when stream=True
+        for chunk in _local_llm(
+            prompt,
+            max_tokens=MAX_TOKENS,
+            stop=STOP_TOKENS,
+            temperature=TEMPERATURE,
+            stream=True
+        ):
+            # chunk like: {"choices":[{"text":"..."}], ...}
+            text = ""
+            try:
+                # chunk may be dict or JSON-like; attempt to extract text
+                if isinstance(chunk, dict):
+                    choices = chunk.get("choices", [])
+                    if choices and isinstance(choices, list):
+                        text = choices[0].get("text", "") or ""
+                else:
+                    # fallback: convert to string
+                    text = str(chunk)
+            except Exception:
+                text = ""
+            if text:
+                yield text
+    except Exception as e:
+        yield f"\n[ERROR] Streaming inference failed: {e}\n\nTraceback:\n{traceback.format_exc()}"
+
+
+# CLI quick test
+if __name__ == "__main__":
+    import argparse
+    p = argparse.ArgumentParser()
+    p.add_argument("--question", help="Question text")
+    p.add_argument("--stream", action="store_true", help="Stream to stdout")
+    args = p.parse_args()
+
+    if not args.question:
+        print(json.dumps({"answer": "No question provided."}, ensure_ascii=False))
+    else:
+        if args.stream:
+            for delta in stream_answer(args.question):
+                print(delta, end="", flush=True)
+            print()
+        else:
+            print(json.dumps({"answer": answer_question(args.question)}, ensure_ascii=False))
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# discord_bot.py
+"""
+Discord bot entrypoint.
+
+Loads configuration from environment variables (optionally via .env).
+This file intentionally contains NO hardcoded tokens.
+"""
+
+import os
+import asyncio
+import json
+import tempfile
+import traceback
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dotenv import load_dotenv
+import logging
+import discord
+
+# load .env if present
+load_dotenv()
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+logger = logging.getLogger("discord-bot")
+
+DISCORD_TOKEN = os.getenv("DISCORD_TOKEN")
+if not DISCORD_TOKEN:
+    raise SystemExit("DISCORD_TOKEN not set. Copy .env.example to .env and add DISCORD_TOKEN (do not commit .env).")
+
+# Try to import RAG functions
+IMPORTED = False
+STREAMING = False
+try:
+    # If rag_local_qa.py is in project root, this import should work.
+    from rag_local_qa import answer_question, initialize_once, stream_answer
+    IMPORTED = True
+    STREAMING = True
+    logger.info("[bot] Imported answer_question, initialize_once AND stream_answer from rag_local_qa.py")
+except Exception:
+    try:
+        from rag_local_qa import answer_question, initialize_once
+        IMPORTED = True
+        STREAMING = False
+        logger.info("[bot] Imported answer_question and initialize_once from rag_local_qa.py (NO streaming)")
+    except Exception:
+        IMPORTED = False
+        STREAMING = False
+        logger.exception("[bot] Could not import rag_local_qa; will fallback to subprocess (if available).")
+
+intents = discord.Intents.default()
+intents.message_content = True
+bot = discord.Client(intents=intents)
+
+# Concurrency controls
+MAX_INFERENCE_WORKERS = int(os.environ.get("INFERENCE_WORKERS", "1"))
+executor = ThreadPoolExecutor(max_workers=MAX_INFERENCE_WORKERS)
+inference_semaphore = asyncio.Semaphore(int(os.environ.get("INFERENCE_CONCURRENCY", "1")))
+
+# per-user cooldown (seconds)
+USER_COOLDOWN = float(os.environ.get("USER_COOLDOWN", "2.0"))
+_last_used = {}
+
+def _cooldown_ok(user_id: int) -> bool:
+    now = time.time()
+    last = _last_used.get(user_id, 0)
+    if now - last >= USER_COOLDOWN:
+        _last_used[user_id] = now
+        return True
+    return False
+
+async def safe_edit_or_send(placeholder: discord.Message, content: str, final: bool = False):
+    """
+    Edit placeholder safely. If content > ~1900 chars:
+     - during streaming (final=False): edit preview only (no file upload)
+     - final=True: edit preview and upload full .txt once
+    """
+    MAX_EDIT = 1900
+    try:
+        if len(content) <= MAX_EDIT:
+            await placeholder.edit(content=content)
+            logger.info(f"Edited message (len={len(content)})")
+        else:
+            preview = content[:MAX_EDIT] + ("\n\n[Answer too long — full text will be uploaded]" if not final else "\n\n[Answer too long — uploading full text]")
+            await placeholder.edit(content=preview)
+            logger.info(f"Edited message with preview (len_preview={len(preview)}). final={final}")
+            if final:
+                with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False, encoding="utf-8") as f:
+                    f.write(content)
+                    temp_path = f.name
+                await placeholder.channel.send(file=discord.File(temp_path, filename="answer.txt"))
+                logger.info("Uploaded full answer as answer.txt (final)")
+    except Exception as exc:
+        logger.exception(f"[bot] Failed to edit/send content: {exc}")
+        try:
+            await placeholder.channel.send("⚠️ Failed to edit message; here's the output:\n" + (content[:1900] if content else "(no content)"))
+        except Exception:
+            logger.exception("[bot] Failed fallback send after failed edit")
+
+def _append_non_overlapping(buffer: str, chunk: str) -> str:
+    """
+    Append chunk to buffer but avoid re-appending text that overlaps at the boundary.
+    Finds the largest k such that buffer.endswith(chunk[:k]) and appends chunk[k:].
+    """
+    if not chunk:
+        return buffer
+    if not buffer:
+        return chunk
+    if buffer.endswith(chunk):
+        return buffer
+    max_ol = min(len(chunk), len(buffer))
+    overlap = 0
+    for k in range(max_ol, 0, -1):
+        if buffer.endswith(chunk[:k]):
+            overlap = k
+            break
+    if overlap:
+        return buffer + chunk[overlap:]
+    else:
+        return buffer + chunk
+
+@bot.event
+async def on_ready():
+    logger.info(f"[bot] Logged in as {bot.user} (id={bot.user.id})")
+    if IMPORTED:
+        logger.info("[bot] Scheduling background warmup of models (may take a while)...")
+        async def _warmup():
+            res = await asyncio.to_thread(initialize_once)
+            logger.info("[bot] Warmup result: " + str(res))
+        asyncio.create_task(_warmup())
+
+@bot.event
+async def on_message(message: discord.Message):
+    try:
+        logger.debug(f"[on_message] author={message.author} id={message.author.id} channel={message.channel} type={type(message.channel).__name__}")
+        logger.debug(f"[on_message] content_preview={repr(message.content[:200])}")
+    except Exception:
+        logger.debug("[on_message] debug print failed")
+
+    if message.author.bot:
+        return
+
+    is_dm = isinstance(message.channel, discord.DMChannel)
+    content_stripped = message.content.strip()
+    is_cmd = content_stripped.lower().startswith("!ask ")
+
+    mention_detected = False
+    mention_regex = None
+    try:
+        if bot.user.mentioned_in(message):
+            mention_detected = True
+        else:
+            mention_regex = re.compile(rf"<@!?{bot.user.id}>")
+            if mention_regex.search(message.content):
+                mention_detected = True
+    except Exception:
+        mention_detected = False
+
+    if not (is_dm or is_cmd or mention_detected):
+        return
+
+    if not _cooldown_ok(message.author.id):
+        logger.info("[on_message] cooldown denied for " + str(message.author.id))
+        return
+
+    if is_dm:
+        question = message.content.strip()
+    elif is_cmd:
+        question = content_stripped[len("!ask "):].strip()
+    else:
+        if mention_regex is None:
+            mention_regex = re.compile(rf"<@!?{bot.user.id}>")
+        question = mention_regex.sub("", message.content).strip()
+
+    if not question:
+        try:
+            await message.channel.send(
+                "Hi! You can ask me by mentioning me like `@Bot What are LLMs?` or using `!ask <question>` or DM me directly."
+            )
+        except Exception as e:
+            logger.exception("[bot] failed to send empty-mention help: " + repr(e))
+        return
+
+    history = [{"role": "user", "content": question}]
+
+    try:
+        logger.info("Sending placeholder message to channel...")
+        placeholder = await message.channel.send("🤖 thinking…")
+        logger.info(f"Placeholder sent (id={placeholder.id})")
+    except Exception as e:
+        logger.exception("[bot] Failed to send placeholder: " + repr(e))
+        return
+
+    await inference_semaphore.acquire()
+    logger.info("Acquired inference semaphore")
+
+    async with message.channel.typing():
+        logger.info("Discord typing indicator ACTIVE")
+        inference_start_ts = time.time()
+        try:
+            if IMPORTED and STREAMING:
+                queue = asyncio.Queue()
+                loop = asyncio.get_event_loop()
+
+                def _producer_stream(question_local, history_local, loop_local):
+                    try:
+                        for delta in stream_answer(question_local, history=history_local):
+                            asyncio.run_coroutine_threadsafe(queue.put(delta), loop_local)
+                        asyncio.run_coroutine_threadsafe(queue.put(None), loop_local)
+                        logger.info("Producer finished pushing chunks (thread).")
+                    except Exception as e:
+                        asyncio.run_coroutine_threadsafe(queue.put(f"[ERROR] Producer exception: {e}"), loop_local)
+                        asyncio.run_coroutine_threadsafe(queue.put(None), loop_local)
+                        logger.exception("Producer exception: " + repr(e))
+
+                executor.submit(_producer_stream, question, history, loop)
+                logger.info("Started producer thread for streaming generator")
+
+                buffer = ""
+                chars_since_edit = 0
+                EDIT_INTERVAL_CHARS = 80
+                EDIT_INTERVAL_SECS = 1.5
+                last_edit = loop.time()
+                total_chunks = 0
+                total_chars = 0
+
+                async def maybe_edit(force=False, final=False):
+                    nonlocal buffer, chars_since_edit, last_edit
+                    now = loop.time()
+                    if force or chars_since_edit >= EDIT_INTERVAL_CHARS or (now - last_edit) >= EDIT_INTERVAL_SECS:
+                        await safe_edit_or_send(placeholder, buffer if buffer.strip() else "🤖 thinking…", final=final)
+                        chars_since_edit = 0
+                        last_edit = now
+
+                while True:
+                    chunk = await queue.get()
+                    if chunk is None:
+                        break
+                    if isinstance(chunk, str) and chunk.startswith("[ERROR]"):
+                        buffer = _append_non_overlapping(buffer, "\n" + chunk + "\n")
+                        await maybe_edit(force=True, final=True)
+                        break
+
+                    prev_len = len(buffer)
+                    buffer = _append_non_overlapping(buffer, chunk)
+                    added = len(buffer) - prev_len
+                    total_chunks += 1
+                    total_chars += added
+                    chars_since_edit += added
+                    logger.debug(f"Received chunk #{total_chunks} (added={added}) total_chars={total_chars}")
+                    await maybe_edit()
+                await maybe_edit(force=True, final=True)
+                inference_duration = time.time() - inference_start_ts
+                logger.info(f"Inference (streaming) DONE duration={inference_duration:.2f}s total_chars={total_chars} chunks={total_chunks}")
+
+            elif IMPORTED:
+                logger.info("Inference (non-streaming) START (running in executor)...")
+                loop = asyncio.get_event_loop()
+                t0 = time.time()
+                answer = await loop.run_in_executor(executor, lambda: answer_question(question, history))
+                duration = time.time() - t0
+                if not isinstance(answer, str):
+                    answer = str(answer)
+                logger.info(f"Inference (non-streaming) DONE duration={duration:.2f}s answer_len={len(answer)}")
+                await safe_edit_or_send(placeholder, answer if answer else "(no answer)", final=True)
+
+            else:
+                logger.info("Fallback subprocess path: running rag_local_qa.py")
+                proc = await asyncio.create_subprocess_exec(
+                    "python", "rag_local_qa.py", "--question", question,
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+                )
+                stdout, stderr = await proc.communicate()
+                if stdout:
+                    try:
+                        data = json.loads(stdout.decode("utf-8", errors="ignore"))
+                        answer = data.get("answer", "(no answer)")
+                        logger.info("Fallback subprocess returned stdout answer")
+                        await safe_edit_or_send(placeholder, answer, final=True)
+                    except Exception:
+                        s = stdout.decode("utf-8", errors="ignore")
+                        logger.info("Fallback subprocess stdout non-json, len=" + str(len(s)))
+                        await safe_edit_or_send(placeholder, s[:1900], final=True)
+                elif stderr:
+                    s = stderr.decode("utf-8", errors="ignore")
+                    logger.info("Fallback subprocess stderr (len=" + str(len(s)) + ")")
+                    await safe_edit_or_send(placeholder, s[:1900], final=True)
+                else:
+                    logger.info("Fallback subprocess returned no output")
+                    await safe_edit_or_send(placeholder, "(no output)", final=True)
+
+        except Exception as e:
+            logger.exception("[bot] on_message error during inference: " + repr(e))
+            try:
+                await placeholder.edit(content=f"⚠️ Error: {e}")
+            except Exception:
+                pass
+        finally:
+            inference_total_duration = time.time() - inference_start_ts
+            logger.info(f"Inference block exiting; total duration={inference_total_duration:.2f}s")
+            logger.info("Discord typing indicator will stop (exiting typing context)")
+
+    try:
+        inference_semaphore.release()
+        logger.info("Released inference semaphore")
+    except Exception:
+        logger.exception("Failed to release inference semaphore")
+
+if __name__ == "__main__":
+    bot.run(DISCORD_TOKEN)
+
+
+
+
+
+
+
+
+
+# .env
+PINECONE_API_KEY= #your api key
+PINECONE_ENV=  #your region
+PINECONE_INDEX= #yourindex name
+
+DISCORD_TOKEN=  #your discord token
+
+HISTORY_TURNS=6
+USER_COOLDOWN=2.0
+HISTORY_DIR=convo_history
+RAG_SCRIPT=rag_local_qa.py
+
+
+
+# optional tuning:
+LOCAL_LLM_PATH = "out llm path"
+LOCAL_LLM_THREADS = "8"
+LOCAL_LLM_GPU_LAYERS = "20"
+
+
+
+
+
+
+
+# requirements.txt
+pandas
+beautifulsoup4
+lxml
+langdetect
+tqdm
+regex
+
+discord.py
+python-dotenv
+aiohttp
+
+sentence-transformers
+pinecone
+
+torch
+transformers
+
