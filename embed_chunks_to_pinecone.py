@@ -26,6 +26,16 @@ import argparse
 from typing import List, Dict, Any, Tuple
 import pandas as pd
 from tqdm import tqdm
+import logging
+
+from config import (
+    EMBED_MODEL,
+    EMBED_DIM,
+    DEFAULT_BATCH,
+    DEFAULT_CHUNK_SIZE,
+    DEFAULT_OVERLAP,
+    ID_OUTFILE,
+)
 
 # embedding
 from sentence_transformers import SentenceTransformer
@@ -43,14 +53,8 @@ except Exception:
     except Exception:
         raise SystemExit("pinecone client not installed. Install with: pip install pinecone-client OR pip install pinecone")
 
-# -------------- DEFAULT CONFIG --------------
-EMBED_MODEL = "all-MiniLM-L6-v2"
-EMBED_DIM = 384
-DEFAULT_BATCH = 50           # upsert batch size (vectors per request)
-DEFAULT_CHUNK_SIZE = 1500    # chars per chunk
-DEFAULT_OVERLAP = 300        # chars overlap
-ID_OUTFILE = "vector_ids.json"
-# --------------------------------------------
+# basic logger for script hygiene
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
 def chunk_text(text: str, chunk_size: int = DEFAULT_CHUNK_SIZE, overlap: int = DEFAULT_OVERLAP) -> List[str]:
     """Split text into overlapping chunks (character-based)."""
@@ -82,7 +86,7 @@ def get_text_from_row(row: pd.Series) -> str:
 
 # ---------------- Pinecone abstraction ----------------
 class PineconeAdapter:
-    def __init__(self, api_key: str, index_name: str, dimension: int):
+    def __init__(self, api_key: str, index_name: str, dimension: int) -> None:
         self.api_key = api_key
         self.index_name = index_name
         self.dimension = dimension
@@ -91,6 +95,7 @@ class PineconeAdapter:
         self._init_client()
 
     def _init_client(self):
+        # type: () -> None
         if PC_CLIENT_MODE == "modern":
             # modern usage (Pinecone class)
             from pinecone import Pinecone, ServerlessSpec
@@ -118,9 +123,9 @@ class PineconeAdapter:
                         metric="cosine",
                         spec=ServerlessSpec(cloud="aws", region="your pinecone environment/region") #your pinecone environment/region
                     )
-                    print(f"✅ Created index '{self.index_name}' (modern client).")
+                    logging.info("✅ Created index '%s' (modern client).", self.index_name)
                 except Exception as e:
-                    print("Warning: Could not create index automatically (modern).", e)
+                    logging.warning("Warning: Could not create index automatically (modern): %s", e)
 
             self._index = self._pc.Index(self.index_name)
 
@@ -138,12 +143,12 @@ class PineconeAdapter:
                 existing = pinecone.list_indexes()
                 if self.index_name not in existing:
                     pinecone.create_index(name=self.index_name, dimension=self.dimension, metric="cosine")
-                    print(f"✅ Created index '{self.index_name}' (legacy client).")
+                    logging.info("✅ Created index '%s' (legacy client).", self.index_name)
             except Exception as e:
-                print("Warning: could not ensure index existence (legacy).", e)
+                logging.warning("Warning: could not ensure index existence (legacy): %s", e)
             self._index = pinecone.Index(self.index_name)
 
-    def upsert(self, vectors: List[Dict[str, Any]]):
+    def upsert(self, vectors: List[Dict[str, Any]]) -> None:
         """
         Accepts list of dicts of form {"id": id, "values": [floats], "metadata": {...}}
         Adapts to client version.
@@ -162,7 +167,7 @@ class PineconeAdapter:
             self._index.upsert(vectors=tuples)
 
 # ---------------- main pipeline ----------------
-def main(args):
+def main(args: argparse.Namespace) -> None:
     csv_path = args.csv
     index_name = args.index
     batch_size = args.batch
@@ -173,16 +178,16 @@ def main(args):
     if not api_key:
         raise SystemExit("Provide Pinecone API key via --pinecone-key or PINECONE_API_KEY env var.")
 
-    print("Loading cleaned CSV:", csv_path)
+    logging.info("Loading cleaned CSV: %s", csv_path)
     df = pd.read_csv(csv_path, on_bad_lines="skip")
-    print(f"Loaded {len(df)} rows.")
+    logging.info("Loaded %d rows.", len(df))
 
     # initialize embed model
-    print("Loading embedding model:", EMBED_MODEL)
+    logging.info("Loading embedding model: %s", EMBED_MODEL)
     embed_model = SentenceTransformer(EMBED_MODEL)
 
     # prepare adapter
-    print("Initializing Pinecone client (mode:", PC_CLIENT_MODE, ")")
+    logging.info("Initializing Pinecone client (mode: %s)", PC_CLIENT_MODE)
     pca = PineconeAdapter(api_key=api_key, index_name=index_name, dimension=EMBED_DIM)
 
     next_id_list = []
@@ -240,22 +245,21 @@ def main(args):
 
                 # if batch full -> upsert
                 if len(batch_vectors) >= batch_size:
-                    print(f"Uploading batch of {len(batch_vectors)} vectors...")
+                    logging.info("Uploading batch of %d vectors...", len(batch_vectors))
                     pca.upsert(batch_vectors)
                     batch_vectors = []
 
     # upload remaining
     if batch_vectors:
-        print(f"Uploading final batch of {len(batch_vectors)} vectors...")
+        logging.info("Uploading final batch of %d vectors...", len(batch_vectors))
         pca.upsert(batch_vectors)
         batch_vectors = []
 
     # save ids
-    print(f"Done. Total chunks created: {total_chunks}. Saving {len(next_id_list)} vector ids to {ID_OUTFILE}")
+    logging.info("Done. Total chunks created: %d. Saving %d vector ids to %s", total_chunks, len(next_id_list), ID_OUTFILE)
     with open(ID_OUTFILE, "w", encoding="utf-8") as f:
         json.dump(next_id_list, f, indent=2)
-
-    print("✅ All done. Verify in Pinecone console or run an inspect script.")
+    logging.info("✅ All done. Verify in Pinecone console or run an inspect script.")
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Chunk, embed locally, and upsert to Pinecone")

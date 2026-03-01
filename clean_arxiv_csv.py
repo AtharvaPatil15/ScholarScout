@@ -7,7 +7,10 @@ import sys
 import hashlib
 from datetime import datetime
 
+from typing import Optional, List
+
 import pandas as pd
+import logging
 
 # optional dependencies
 try:
@@ -28,6 +31,9 @@ try:
     _HAS_TQDM = True
 except Exception:
     _HAS_TQDM = False
+
+    # basic logger for script hygiene
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
 # -------------------------- Helper functions --------------------------
 
@@ -157,7 +163,7 @@ def normalize_category(raw: str) -> str:
 
 # -------------------------- Main pipeline --------------------------
 
-def main(argv=None):
+def main(argv: Optional[List[str]] = None) -> None:
     p = argparse.ArgumentParser(description='Clean arXiv CSV for embeddings')
     p.add_argument('input_csv', nargs='?', default='./scraped_data/arxiv_papers.csv', help='path to source CSV (run on a COPY). If omitted, defaults to ./scraped_data/arxiv_papers.csv')
     p.add_argument('--output', '-o', default='./scraped_data/arxiv_papers_cleaned.csv', help='output CSV path (default: ./scraped_data/arxiv_papers_cleaned.csv)')
@@ -174,21 +180,21 @@ def main(argv=None):
 
     input_csv = args.input_csv
     if not os.path.exists(input_csv):
-        print('ERROR: input file not found:', input_csv)
+        logging.error('ERROR: input file not found: %s', input_csv)
         sys.exit(2)
 
     # 1) Make a safe copy
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
     base_copy = os.path.splitext(os.path.basename(input_csv))[0] + '_raw_copy_' + timestamp + '.csv'
     copy_path = os.path.join(os.path.dirname(input_csv), base_copy)
-    print('Making a safe copy:', copy_path)
+    logging.info('Making a safe copy: %s', copy_path)
     shutil.copy2(input_csv, copy_path)
 
     # 2) Read CSV
-    print('Loading CSV (this may take a while for large files) ...')
+    logging.info('Loading CSV (this may take a while for large files) ...')
     df = pd.read_csv(input_csv, encoding=args.force_encoding, on_bad_lines='skip')
     original_count = len(df)
-    print(f'Rows loaded: {original_count}')
+    logging.info('Rows loaded: %d', original_count)
 
     # keep backup of original index
     df = df.reset_index().rename(columns={'index': 'original_row_index'})
@@ -196,10 +202,10 @@ def main(argv=None):
     # 2) Drop completely empty / irrelevant columns
     if 'published' in df.columns:
         df = df.drop(columns=['published'])
-        print('Dropped column: published')
+        logging.info('Dropped column: published')
     if args.drop_read_time and 'read_time' in df.columns:
         df = df.drop(columns=['read_time'])
-        print('Dropped column: read_time')
+        logging.info('Dropped column: read_time')
 
     # 3) Deduplicate - first pass by URL
     if 'url' in df.columns:
@@ -210,9 +216,9 @@ def main(argv=None):
         before = len(df)
         df = df.drop_duplicates(subset=['url'], keep='first')
         after = len(df)
-        print(f'Deduped by url: {before - after} rows removed')
+        logging.info('Deduped by url: %d rows removed', before - after)
     else:
-        print('No url column found -> skipping url dedupe')
+        logging.info('No url column found -> skipping url dedupe')
 
     # Also dedupe by exact title + abstract for rows where url is empty
     df['title'] = df.get('title', '').astype(str)
@@ -227,12 +233,12 @@ def main(argv=None):
         # strategy: keep first occurrence of each key
         df = df.drop_duplicates(subset=['title_abstract_key', 'url'], keep='first')
         after = len(df)
-        print(f'Deduped by title+abstract for rows without url: {before - after} rows removed (global change)')
+        logging.info('Deduped by title+abstract for rows without url: %d rows removed (global change)', before - after)
         df = df.drop(columns=['title_abstract_key'])
 
     # 4) Remove rows with no usable text (title+abstract < min words)
     # 5) Create/standardize text field
-    def make_text_row(row):
+    def make_text_row(row: pd.Series) -> str:
         t = ''
         title = (row.get('title') or '')
         abstract = (row.get('abstract') or '')
@@ -254,7 +260,7 @@ def main(argv=None):
     before = len(df)
     df = df[df['text_raw'].str.strip().astype(bool)]
     after = len(df)
-    print(f'Removed {before - after} rows with empty title+abstract')
+    logging.info('Removed %d rows with empty title+abstract', before - after)
 
     # compute raw word counts
     df['raw_word_count'] = df['text_raw'].apply(lambda s: len(str(s).split()))
@@ -262,10 +268,10 @@ def main(argv=None):
     before = len(df)
     df = df[df['raw_word_count'] >= args.min_words]
     after = len(df)
-    print(f'Removed {before - after} rows with < {args.min_words} words in title+abstract')
+    logging.info('Removed %d rows with < %d words in title+abstract', before - after, args.min_words)
 
     # 6) Clean the text content
-    print('Cleaning text content ...')
+    logging.info('Cleaning text content ...')
     if _HAS_TQDM:
         df['text'] = df['text_raw'].progress_apply(lambda s: clean_text_pipeline(s, remove_fillers=args.remove_fillers))
     else:
@@ -275,7 +281,7 @@ def main(argv=None):
     before = len(df)
     df = df[df['text'].str.strip().astype(bool)]
     after = len(df)
-    print(f'Removed {before - after} rows where cleaned text became empty')
+    logging.info('Removed %d rows where cleaned text became empty', before - after)
 
     # recompute word/char counts
     df['text_word_count'] = df['text'].apply(lambda s: len(str(s).split()))
@@ -285,8 +291,8 @@ def main(argv=None):
 
     # 8) Language detection
     if args.lang and _HAS_LANGDETECT and not args.no_lang_detect:
-        print('Detecting language for each row ...')
-        def detect_lang_safe(s):
+            logging.info('Detecting language for each row ...')
+        def detect_lang_safe(s: str) -> str:
             try:
                 return detect(s)
             except Exception:
@@ -300,10 +306,10 @@ def main(argv=None):
         before = len(df)
         df = df[df['language'] == args.lang]
         after = len(df)
-        print(f'Removed {before - after} rows that were not language={args.lang}')
+        logging.info('Removed %d rows that were not language=%s', before - after, args.lang)
     else:
         if args.lang and not _HAS_LANGDETECT and not args.no_lang_detect:
-            print('langdetect not installed — skipping language detection. If you want it, pip install langdetect')
+            logging.warning('langdetect not installed — skipping language detection. If you want it, pip install langdetect')
         df['language'] = ''
 
     # 9) Normalize metadata fields
@@ -327,12 +333,12 @@ def main(argv=None):
     df['flag_short_abstract'] = df['abstract'].apply(lambda s: len(str(s).split()) if s else 0) < 20
 
     # 11) Final dedupe & near-duplicate check
-    print('Final dedupe using SHA1(text) ...')
+    logging.info('Final dedupe using SHA1(text) ...')
     df['text_sha1'] = df['text'].apply(sha1_text)
     before = len(df)
     df = df.drop_duplicates(subset=['text_sha1'], keep='first')
     after = len(df)
-    print(f'Removed {before - after} duplicate texts (sha1)')
+    logging.info('Removed %d duplicate texts (sha1)', before - after)
 
     # 12) QA sampling
     sample_n = min(args.sample_size, len(df))
@@ -340,7 +346,7 @@ def main(argv=None):
         sample_df = df.sample(sample_n, random_state=42)
         sample_csv = os.path.splitext(args.output)[0] + '_sample_for_QA.csv'
         sample_df.to_csv(sample_csv, index=False, encoding=args.force_encoding)
-        print(f'Saved QA sample ({sample_n} rows) -> {sample_csv}')
+        logging.info('Saved QA sample (%d rows) -> %s', sample_n, sample_csv)
 
     # 13) Save outputs
     # define output columns
@@ -353,18 +359,18 @@ def main(argv=None):
 
     df_out = df[out_cols]
     df_out.to_csv(args.output, index=False, encoding=args.force_encoding)
-    print('Saved cleaned CSV ->', args.output)
+    logging.info('Saved cleaned CSV -> %s', args.output)
 
     # print short summary
     final_count = len(df_out)
-    print('\nSummary:')
-    print('  original rows:    ', original_count)
-    print('  final rows:       ', final_count)
-    print('  dropped rows:     ', original_count - final_count)
-    print('\nQuick checks:')
-    print('  text column exists and non-empty for all rows:', df_out['text'].str.strip().astype(bool).all())
-    print('  sample saved for QA:', sample_n, 'rows')
-    print('\nDone. If you want, I can now help with chunking & embedding the cleaned CSV.')
+    logging.info('\nSummary:')
+    logging.info('  original rows:    %d', original_count)
+    logging.info('  final rows:       %d', final_count)
+    logging.info('  dropped rows:     %d', original_count - final_count)
+    logging.info('\nQuick checks:')
+    logging.info('  text column exists and non-empty for all rows: %s', str(df_out['text'].str.strip().astype(bool).all()))
+    logging.info('  sample saved for QA: %d rows', sample_n)
+    logging.info('\nDone. If you want, I can now help with chunking & embedding the cleaned CSV.')
 
 
 if __name__ == '__main__':

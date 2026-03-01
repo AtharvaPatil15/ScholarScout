@@ -8,16 +8,18 @@ from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 from selenium.webdriver.chrome.options import Options
+import logging
+from typing import List, Dict, Any
 
-# ─── CONFIG ────────────────────────────────────────────────────────────────────
-OUTPUT_FOLDER   = "scraped_data"
-OUTPUT_CSV_FILE = "arxiv_papers.csv"
-MAX_PAPERS      = 20000        # Total to scrape
-PAGE_SIZE       = 25          # arXiv shows 25 results per page by default
-SEARCH_QUERY    = "cat:cs.LG+OR+cat:cs.CR+OR+blockchain+OR+deep+learning" # 2020 time line forward
-RETRY_LIMIT     = 3
-DELAY_SECONDS   = 2           # Polite delay between requests
-# ────────────────────────────────────────────────────────────────────────────────
+from config import (
+    OUTPUT_FOLDER,
+    OUTPUT_CSV_FILE,
+    MAX_PAPERS,
+    PAGE_SIZE,
+    SEARCH_QUERY,
+    RETRY_LIMIT,
+    DELAY_SECONDS,
+)
 
 BASE_SEARCH_URL = (
     "https://arxiv.org/search/"
@@ -27,24 +29,27 @@ BASE_SEARCH_URL = (
     "&order=-announced_date_first"
 )
 
-def safe_make_folder(folder):
+# basic logger for script hygiene
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+
+def safe_make_folder(folder: str) -> None:
     os.makedirs(folder, exist_ok=True)
 
 
-def init_csv(filepath):
+def init_csv(filepath: str) -> None:
     if not os.path.exists(filepath):
         with open(filepath, "w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
             writer.writerow(["url","title","abstract","authors","published","category","read_time"])
 
 
-def estimate_read_time(text, wpm=200):
+def estimate_read_time(text: str, wpm: int = 200) -> str:
     words = len(text.split())
     minutes = max(1, math.ceil(words / wpm))
     return f"{minutes} min"
 
 
-def parse_date(raw):
+def parse_date(raw: str) -> str:
     try:
         parts = raw.replace('Submitted', '').strip()
         return datetime.strptime(parts, '%d %b %Y').date().isoformat()
@@ -52,8 +57,8 @@ def parse_date(raw):
         return ''
 
 
-def extract_page_results(driver):
-    results = []
+def extract_page_results(driver: Any) -> List[Dict[str, str]]:
+    results: List[Dict[str, str]] = []
     items = driver.find_elements(By.CSS_SELECTOR, 'li.arxiv-result')
     for li in items:
         try:
@@ -88,11 +93,11 @@ def extract_page_results(driver):
                 'category': category
             })
         except Exception as e:
-            print(f"⚠️ Error parsing result: {e}")
+            logging.warning("⚠️ Error parsing result: %s", e, exc_info=False)
     return results
 
 
-def scrape_arxiv():
+def scrape_arxiv() -> None:
     safe_make_folder(OUTPUT_FOLDER)
     csv_path = os.path.join(OUTPUT_FOLDER, OUTPUT_CSV_FILE)
     init_csv(csv_path)
@@ -116,7 +121,7 @@ def scrape_arxiv():
     while scraped < MAX_PAPERS:
         offset = page_num * PAGE_SIZE
         url = BASE_SEARCH_URL + f"&start={offset}"
-        print(f"🌐 Loading page {page_num+1} (offset {offset}): {url}")
+        logging.info("🌐 Loading page %d (offset %d): %s", page_num+1, offset, url)
 
         # Retry logic for page load
         for attempt in range(1, RETRY_LIMIT + 1):
@@ -125,16 +130,16 @@ def scrape_arxiv():
                 time.sleep(DELAY_SECONDS)
                 break
             except Exception as e:
-                print(f"❌ Error loading page (attempt {attempt}): {e}")
+                logging.error("❌ Error loading page (attempt %d): %s", attempt, e, exc_info=False)
                 if attempt == RETRY_LIMIT:
-                    print("🚫 Max retries reached. Exiting.")
+                    logging.error("🚫 Max retries reached. Exiting.")
                     driver.quit()
                     return
                 time.sleep(DELAY_SECONDS * attempt)
 
         results = extract_page_results(driver)
         if not results:
-            print("✅ No more results found; stopping.")
+            logging.info("✅ No more results found; stopping.")
             break
 
         to_take = min(len(results), MAX_PAPERS - scraped)
@@ -151,14 +156,14 @@ def scrape_arxiv():
                 ])
 
         scraped += to_take
-        print(f"✅ Scraped {scraped}/{MAX_PAPERS} papers so far.")
+        logging.info("✅ Scraped %d/%d papers so far.", scraped, MAX_PAPERS)
         if to_take < len(results):
             break
         page_num += 1
 
     driver.quit()
-    print(f"\n🎉 Done! Total papers scraped: {scraped}")
-    print(f"➡️ CSV saved at: {csv_path}")
+    logging.info("\n🎉 Done! Total papers scraped: %d", scraped)
+    logging.info("➡️ CSV saved at: %s", csv_path)
 
 
 if __name__ == "__main__":

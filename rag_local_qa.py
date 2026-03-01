@@ -14,21 +14,18 @@ import traceback
 from typing import List, Dict, Any, Optional, Generator
 import threading
 
-# ===== CONFIG =====
-OPTIONAL_HARDCODED_KEY = None  # for local testing only
-PINECONE_INDEX = "your pinecone index"
-EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "all-MiniLM-L6-v2")
-
-# Path to your local model (Q4_K_M recommended for your specs)
-LOCAL_MODEL_PATH = "your llm path"
-
-# llama.cpp defaults (tune if needed)
-N_CTX = int(os.environ.get("LOCAL_LLM_CTX", "4096"))
-N_THREADS = int(os.environ.get("LOCAL_LLM_THREADS", "6"))
-N_GPU_LAYERS = int(os.environ.get("LOCAL_LLM_GPU_LAYERS", "0"))  # set 0 if no GPU offload
-MAX_TOKENS = int(os.environ.get("LOCAL_LLM_MAX_TOKENS", "512"))
-TEMPERATURE = float(os.environ.get("LOCAL_LLM_TEMPERATURE", "0.7"))
-STOP_TOKENS = ["User:", "Question:", "\n\nQuestion:"]
+from config import (
+    OPTIONAL_HARDCODED_KEY,
+    PINECONE_INDEX,
+    EMBEDDING_MODEL,
+    LOCAL_MODEL_PATH,
+    N_CTX,
+    N_THREADS,
+    N_GPU_LAYERS,
+    MAX_TOKENS,
+    TEMPERATURE,
+    STOP_TOKENS,
+)
 
 # ===== Internal state =====
 _models_initialized = False
