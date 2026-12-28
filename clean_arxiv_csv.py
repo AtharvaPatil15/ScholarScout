@@ -177,6 +177,8 @@ def main(argv=None):
     print('Making a safe copy:', copy_path)
     shutil.copy2(input_csv, copy_path)
 
+    os.makedirs(os.path.dirname(args.output) or '.', exist_ok=True)
+
     # 2) Read CSV
     print('Loading CSV (this may take a while for large files) ...')
     df = pd.read_csv(input_csv, encoding=args.force_encoding, on_bad_lines='skip')

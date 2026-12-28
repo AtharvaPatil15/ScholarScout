@@ -47,3 +47,17 @@ def test_vectors_carry_the_text_and_source():
 def test_submission_date_parsing():
     assert scrape.parse_date("Submitted 1 March, 2026".replace(",", "").replace("March", "Mar")) == "2026-03-01"
     assert scrape.parse_date("nonsense") == ""
+
+
+def test_cleaning_creates_the_output_folder(tmp_path):
+    from clean_arxiv_csv import main
+
+    source = tmp_path / "papers.csv"
+    words = " ".join(["graph"] * 30)
+    source.write_text(f"url,title,abstract\nhttps://example.org/a,A paper,{words}\n", encoding="utf-8")
+    output = tmp_path / "not" / "there" / "clean.csv"
+
+    main([str(source), "--output", str(output), "--no-lang-detect"])
+
+    assert output.exists()
+
