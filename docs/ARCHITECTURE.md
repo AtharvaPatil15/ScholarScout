@@ -23,6 +23,7 @@ flowchart TB
 | File | Does |
 | --- | --- |
 | `scholarscout/collect.py` | Downloads titles and abstracts through arXiv's API, politely and resumably |
+| `scholarscout/find.py` | Searches arXiv live, only when asked, and ranks the results by meaning |
 | `scholarscout/harvest.py` | Downloads whole subject areas through arXiv's bulk interface (OAI-PMH) |
 | `scholarscout/library.py` | Builds the index and searches it |
 | `scholarscout/assistant.py` | Follow-ups, the decision to refuse, the prompt and the citations |

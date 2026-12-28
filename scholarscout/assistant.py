@@ -44,7 +44,9 @@ class Assistant:
 
     def subjects(self) -> str:
         """What the collection covers: the quick download is AI only, the bulk one far wider."""
-        if "quant-ph" in self.library.meta.get("categories", []):
+        meta = self.library.meta
+        # The quick download has stray cross-listed quantum papers, so size matters too.
+        if meta["papers"] > 100_000 and "quant-ph" in meta.get("categories", []):
             return "computer science including AI, security and blockchain, quantum physics, statistics and engineering"
         return "AI, machine learning, language, vision and retrieval"
 

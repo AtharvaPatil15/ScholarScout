@@ -67,6 +67,8 @@ def test_questions_about_the_assistant_need_no_search(assistant, model, message)
 def test_the_introduction_names_what_the_collection_covers(assistant):
     assert "retrieval" in assistant.intro()
     assistant.library.meta["categories"] = ["cs.CR", "quant-ph"]
+    assert "quantum" not in assistant.intro()  # a few cross-listed papers are not coverage
+    assistant.library.meta["papers"] = 1_200_000
     assert "quantum physics" in assistant.intro()
 
 

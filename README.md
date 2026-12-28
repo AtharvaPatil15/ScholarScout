@@ -4,7 +4,7 @@
 
 A research assistant you can talk to. Ask a question and it answers from 20,000 recent arXiv papers
 (AI, machine learning, language, vision, retrieval), cites them, and shows each paper beside the
-answer. It runs entirely on your own computer, in the browser or in Discord.
+answer. It runs on your own computer, in the browser or in Discord.
 
 [![ScholarScout answering a question, with its sources beside it](docs/media/demo-poster.jpg)](docs/media/demo.mp4?raw=true)
 
@@ -12,11 +12,15 @@ answer. It runs entirely on your own computer, in the browser or in Discord.
 
 ## What it does
 
-- **Answers with citations.** Every number in an answer opens the paper it came from.
+- **Answers with citations.** Every number in an answer opens the paper it came from, and the sources are
+  listed under the answer.
+- **Finds papers elsewhere.** When the collection has nothing, one click searches arXiv itself and answers
+  from what it finds, with links to Google Scholar and Semantic Scholar if arXiv has nothing either. This is
+  the only time a question leaves your computer, and only when you ask for it.
 - **Follow-up questions.** "How is it evaluated?" is understood from the conversation.
 - **Ask about one paper.** Pick a source and question only that paper.
 - **Browse.** Search the collection without a written answer.
-- **Says when it does not know.** Questions far from every paper are declined instead of guessed.
+- **Says when it does not know.** Questions far from every paper are not guessed at.
 
 ## Run it
 
@@ -72,7 +76,8 @@ Create a bot with the *message content* intent, put `DISCORD_TOKEN` in `.env`, t
 .\start.ps1 discord
 ```
 
-Ask with `!ask <question>`, by mentioning the bot, or in a direct message.
+Ask with `!ask <question>`, by mentioning the bot, or in a direct message. `!find <topic>` searches arXiv
+itself; `!find` alone does so for the last question.
 
 ## How it works
 
