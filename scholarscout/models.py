@@ -15,7 +15,9 @@ class ModelError(RuntimeError):
 
 class Ollama:
     def __init__(self, url: str, chat_model: str, embed_model: str):
-        self.url = url
+        # On Windows "localhost" is tried as IPv6 first, and Ollama does not listen there:
+        # every request would wait two seconds before falling back.
+        self.url = re.sub(r"(//(?:[^/@]*@)?)localhost(?=[:/]|$)", r"\g<1>127.0.0.1", url)
         self.chat_model = chat_model
         self.embed_model = embed_model
 
@@ -62,7 +64,7 @@ class Ollama:
         """`kind` is "document" or "query"; nomic models want to be told which."""
         if self.embed_model.startswith("nomic"):
             texts = [f"search_{kind}: {text}" for text in texts]
-        with self._open("/api/embed", {"model": self.embed_model, "input": texts}) as response:
+        with self._open("/api/embed", {"model": self.embed_model, "input": texts, "keep_alive": "30m"}) as response:
             return json.load(response)["embeddings"]
 
 

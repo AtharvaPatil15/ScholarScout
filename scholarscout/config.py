@@ -36,7 +36,7 @@ def load() -> Settings:
     return Settings(
         data_dir=data_dir,
         csv_path=Path(env("PAPERS_CSV", str(ROOT / "scraped_data" / "arxiv_papers.csv"))),
-        ollama_url=env("OLLAMA_URL", "http://localhost:11434").rstrip("/"),
+        ollama_url=env("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/"),
         chat_model=env("OLLAMA_MODEL", "qwen3:8b"),
         embed_model=env("EMBED_MODEL", "nomic-embed-text"),
         gguf_path=env("LLM_MODEL_PATH"),

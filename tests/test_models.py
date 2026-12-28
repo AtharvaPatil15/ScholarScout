@@ -64,3 +64,12 @@ def test_a_password_in_the_address_is_not_repeated(monkeypatch):
     with pytest.raises(models.ModelError) as caught:
         models.Ollama("http://me:hunter2@host:11434", "chat", "e").installed()
     assert "hunter2" not in str(caught.value) and "http://host:11434" in str(caught.value)
+
+
+def test_localhost_is_not_left_to_be_tried_over_ipv6_first():
+    def url(address):
+        return models.Ollama(address, "chat", "embed").url
+
+    assert url("http://localhost:11434") == "http://127.0.0.1:11434"
+    assert url("http://me:secret@localhost:11434") == "http://me:secret@127.0.0.1:11434"
+    assert url("http://localhost.example.com") == "http://localhost.example.com"
