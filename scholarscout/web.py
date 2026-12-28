@@ -1,0 +1,66 @@
+"""The web chat: one page, plus a small JSON API that streams answers."""
+
+import json
+import logging
+from pathlib import Path
+
+from fastapi import FastAPI, Query
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .assistant import Assistant
+from .models import ModelError
+
+logger = logging.getLogger(__name__)
+STATIC = Path(__file__).parent / "static"
+
+
+class Turn(BaseModel):
+    role: str = Field(pattern="^(user|assistant)$")
+    content: str = Field(max_length=8000)
+
+
+class Ask(BaseModel):
+    message: str = Field(min_length=1, max_length=1000)
+    history: list[Turn] = Field(default_factory=list, max_length=20)
+    paper_id: int | None = Field(default=None, ge=1)
+
+
+def create_app(assistant: Assistant, allowed_hosts: list[str] | None = None) -> FastAPI:
+    app = FastAPI(title="ScholarScout", docs_url="/docs", redoc_url=None)
+    # Refusing other Host names stops a web page elsewhere from reaching this local server.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts or ["localhost", "127.0.0.1"])
+
+    @app.get("/api/status")
+    def status() -> dict:
+        return {**assistant.library.meta, "model": Path(assistant.model.chat_model).name}
+
+    @app.get("/api/search")
+    def search(q: str = Query(min_length=1, max_length=300)) -> dict:
+        vector = assistant.model.embed([q], kind="query")[0]
+        return {"papers": [p.as_dict() for p in assistant.library.search(q, vector, 20)]}
+
+    @app.post("/api/chat")
+    def chat(ask: Ask) -> StreamingResponse:
+        def events():
+            try:
+                history = [turn.model_dump() for turn in ask.history]
+                for event in assistant.reply(ask.message.strip(), history, ask.paper_id):
+                    yield json.dumps(event) + "\n"
+                yield json.dumps({"type": "done"}) + "\n"
+            except ModelError as error:
+                yield json.dumps({"type": "error", "text": str(error)}) + "\n"
+            except Exception:
+                logger.exception("Could not answer")
+                yield json.dumps({"type": "error", "text": "Something went wrong. See the server log."}) + "\n"
+
+        return StreamingResponse(events(), media_type="application/x-ndjson")
+
+    @app.get("/")
+    def page() -> FileResponse:
+        return FileResponse(STATIC / "index.html")
+
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    return app
