@@ -75,7 +75,19 @@ Details and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## How good is the search?
 
-<!-- EVAL -->
+100 questions, each written by the local model from one randomly chosen abstract. The test is whether
+search returns that paper among 20,000:
+
+| Search | Top 1 | Top 5 | Top 10 | MRR |
+| --- | --- | --- | --- | --- |
+| Words only (BM25) | **78%** | 87% | **93%** | 0.82 |
+| Meaning only (embeddings) | 69% | 83% | 88% | 0.75 |
+| Both, merged (used) | 76% | **90%** | 92% | 0.82 |
+
+Merging helps most where it matters here, the top five, which is what the answer is written from.
+Word search alone does as well or better elsewhere, partly because questions written from an abstract
+tend to reuse its words; real questions are likely to be harder for it. This measures finding the
+paper, not the quality of the written answer. Reproduce it with `python -m scholarscout eval`.
 
 ## Test
 
