@@ -82,3 +82,22 @@ def test_model_errors_are_not_posted_to_the_channel(assistant, model):
         return channel.sent[0].content
 
     assert asyncio.run(scenario()) == FAILED
+
+
+def test_find_searches_arxiv_for_the_question_just_refused(assistant):
+    asked = []
+    assistant.find = lambda question: asked.append(question) or []
+
+    async def scenario():
+        client = make_client(assistant)
+        client._connection.user = SimpleNamespace(id=7)
+        channel = Channel()
+        channel.id = 1
+        for author, content in [(1, "!ask volcano eruptions"), (2, "!find")]:
+            author = SimpleNamespace(bot=False, id=author)
+            await client.on_message(SimpleNamespace(author=author, channel=channel, content=content))
+        return [m.content for m in channel.sent]
+
+    first, second = asyncio.run(scenario())
+    assert "`!find`" in first
+    assert asked == ["volcano eruptions"] and "scholar.google.com/scholar?q=volcano+eruptions" in second

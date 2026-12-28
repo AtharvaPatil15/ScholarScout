@@ -86,6 +86,7 @@ def main(argv: list[str] | None = None) -> None:
     bulk.add_argument("--sets", nargs="+", default=SETS, help=f"arXiv set names (default: {' '.join(SETS)})")
     ask = commands.add_parser("ask", help="ask one question in the terminal")
     ask.add_argument("question")
+    ask.add_argument("--find", action="store_true", help="search arXiv itself, not the local collection")
     commands.add_parser("discord", help="run the Discord bot")
     commands.add_parser("push-pinecone", help="copy the vectors to a Pinecone index")
     evaluate = commands.add_parser("eval", help="measure how well search finds the right paper")
@@ -119,15 +120,19 @@ def main(argv: list[str] | None = None) -> None:
     assistant = Assistant(library, model, settings.min_score, settings.top_k)
 
     if args.command == "ask":
-        sources = []
-        for event in assistant.reply(args.question):
+        sources, refused = [], False
+        for event in assistant.reply(args.question, live=args.find):
             if event["type"] == "sources":
                 sources = event["sources"]
+            elif event["type"] == "offer":
+                refused = event["refused"] and not event["searched"]
             else:
                 print(event["text"], end="", flush=True)
         print("\n")
         for number, paper in enumerate(sources, 1):
             print(f"[{number}] {paper['title']}\n    {paper['url']}")
+        if refused:
+            print("To search arXiv itself, add --find.")
     elif args.command == "discord":
         from .discord_bot import run
 

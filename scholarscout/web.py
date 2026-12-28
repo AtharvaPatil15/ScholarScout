@@ -26,6 +26,7 @@ class Ask(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
     history: list[Turn] = Field(default_factory=list, max_length=20)
     paper_id: int | None = Field(default=None, ge=1)
+    live: bool = False  # search arXiv itself
 
 
 def create_app(assistant: Assistant, allowed_hosts: list[str] | None = None) -> FastAPI:
@@ -47,7 +48,7 @@ def create_app(assistant: Assistant, allowed_hosts: list[str] | None = None) -> 
         def events():
             try:
                 history = [turn.model_dump() for turn in ask.history]
-                for event in assistant.reply(ask.message.strip(), history, ask.paper_id):
+                for event in assistant.reply(ask.message.strip(), history, ask.paper_id, ask.live):
                     yield json.dumps(event) + "\n"
                 yield json.dumps({"type": "done"}) + "\n"
             except ModelError as error:

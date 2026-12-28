@@ -23,7 +23,7 @@ def test_status_describes_the_collection(client):
 
 def test_chat_streams_sources_then_the_answer(client):
     got = events(client.post("/api/chat", json={"message": "federated learning"}))
-    assert [e["type"] for e in got] == ["sources", "token", "token", "done"]
+    assert [e["type"] for e in got] == ["sources", "token", "token", "offer", "done"]
 
 
 def test_search_lists_papers_without_the_model(client, model):

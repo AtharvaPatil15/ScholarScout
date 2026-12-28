@@ -1,5 +1,7 @@
 import pytest
 
+from scholarscout.find import FindError
+
 
 def run(assistant, message, history=None, paper_id=None):
     events = list(assistant.reply(message, history, paper_id))
@@ -66,3 +68,48 @@ def test_the_introduction_names_what_the_collection_covers(assistant):
     assert "retrieval" in assistant.intro()
     assistant.library.meta["categories"] = ["cs.CR", "quant-ph"]
     assert "quantum physics" in assistant.intro()
+
+
+FOUND = [
+    {"url": "https://arxiv.org/abs/2601.00009v1", "title": "Protein design today", "abstract": "Protein work.",
+     "authors": "A, B, C", "published": "2026-01-01", "category": "q-bio.BM"},
+    {"url": "https://arxiv.org/abs/2601.00010v1", "title": "Unrelated", "abstract": "Cooking.",
+     "authors": "D", "published": "2026-01-01", "category": "cs.HC"},
+]
+
+
+def offers(events):
+    return [e for e in events if e["type"] == "offer"]
+
+
+def test_a_refusal_offers_to_search_arxiv(assistant, model):
+    events = list(assistant.reply("how do volcanoes erupt?"))
+    assert offers(events) == [{"type": "offer", "query": "how do volcanoes erupt?", "refused": True, "searched": False}]
+
+
+def test_an_answer_also_offers_more(assistant):
+    assert offers(assistant.reply("federated learning"))[0]["refused"] is False
+
+
+def test_searching_arxiv_answers_from_the_close_matches_only(assistant):
+    assistant.find = lambda question: FOUND
+    events = list(assistant.reply("protein design", live=True))
+    sources = events[0]["sources"]
+    assert [s["title"] for s in sources] == ["Protein design today"]
+    assert sources[0]["id"] == 0 and sources[0]["arxiv_id"] == "2601.00009"
+    assert not offers(events)
+
+
+def test_when_arxiv_has_nothing_it_points_elsewhere(assistant):
+    assistant.find = lambda question: []
+    events = list(assistant.reply("medieval poetry", live=True))
+    assert offers(events)[0]["searched"] is True and all(e["type"] != "sources" for e in events)
+
+
+def test_being_offline_is_explained(assistant):
+    def offline(question):
+        raise FindError("no network")
+
+    assistant.find = offline
+    events = list(assistant.reply("protein design", live=True))
+    assert "couldn't reach arXiv" in events[0]["text"] and offers(events)[0]["searched"] is False

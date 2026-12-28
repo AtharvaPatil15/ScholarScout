@@ -3,6 +3,10 @@
 import re
 from collections.abc import Iterator
 
+import numpy as np
+
+from .collect import paper_id as arxiv_id_of
+from .find import FindError, search_arxiv
 from .library import Library, Paper
 
 HISTORY_TURNS = 6
@@ -31,7 +35,8 @@ REWRITE = (
 
 
 class Assistant:
-    def __init__(self, library: Library, model, min_score: float = 0.63, top_k: int = 6):
+    def __init__(self, library: Library, model, min_score: float = 0.63, top_k: int = 6, find=search_arxiv):
+        self.find = find
         self.library = library
         self.model = model
         self.min_score = min_score
@@ -53,9 +58,16 @@ class Assistant:
         )
 
     def reply(
-        self, message: str, history: list[dict] | None = None, paper_id: int | None = None
+        self,
+        message: str,
+        history: list[dict] | None = None,
+        paper_id: int | None = None,
+        live: bool = False,
     ) -> Iterator[dict]:
-        """Yield events: {"type": "sources"} once if papers were used, then {"type": "token"}s."""
+        """Yield events: {"type": "sources"} once if papers were used, then {"type": "token"}s.
+
+        An {"type": "offer"} may follow: the question to search arXiv itself for. `live` does that.
+        """
         # Old citation numbers point at old source lists, so the model must not see them again.
         history = [
             {"role": turn["role"], "content": CITATION.sub("", turn["content"])}
@@ -68,6 +80,9 @@ class Assistant:
             yield _token("You're welcome. Ask another question whenever you like.")
             return
 
+        if live:
+            yield from self._answer_from_arxiv(self.standalone(message, history), history)
+            return
         if paper_id is not None:
             paper = self.library.get(paper_id)
             papers, question = ([paper] if paper else []), message
@@ -83,8 +98,12 @@ class Assistant:
                 "I couldn't find papers about that in my collection, so I won't guess. I cover "
                 f"arXiv research on {self.subjects()}."
             )
-            return
+        else:
+            yield from self._answer_from(papers, question, history)
+        if paper_id is None:
+            yield _offer(question, refused=not papers)
 
+    def _answer_from(self, papers: list[Paper], question: str, history: list[dict]) -> Iterator[dict]:
         yield {"type": "sources", "sources": [p.as_dict() for p in papers]}
         context = "\n\n".join(_entry(number, paper) for number, paper in enumerate(papers, 1))
         messages = [
@@ -94,6 +113,36 @@ class Assistant:
         ]
         for text in self.model.chat(messages):
             yield _token(text)
+
+    def _answer_from_arxiv(self, question: str, history: list[dict]) -> Iterator[dict]:
+        try:
+            found = self.find(question)
+        except FindError:
+            yield _token("I couldn't reach arXiv just now. Check your connection and try again.")
+            yield _offer(question, refused=True)
+            return
+        papers = self._closest(found, question)
+        if not papers:
+            yield _token(
+                "arXiv has nothing close to that either. It covers mainly computer science, physics, "
+                "mathematics and related fields; other subjects are better searched elsewhere."
+            )
+            yield _offer(question, refused=True, searched=True)
+            return
+        yield from self._answer_from(papers, question, history)
+
+    def _closest(self, found: list[dict], question: str) -> list[Paper]:
+        """arXiv matches words; keep the ones that are also about the question."""
+        if not found:
+            return []
+        vectors = np.asarray(self.model.embed([f"{p['title']}\n\n{p['abstract']}"[:6000] for p in found]))
+        query = np.asarray(self.model.embed([question], kind="query")[0])
+        scores = vectors @ query / np.clip(np.linalg.norm(vectors, axis=1) * np.linalg.norm(query), 1e-12, None)
+        best = [i for i in np.argsort(scores)[::-1] if scores[i] >= self.min_score][: self.top_k]
+        # id 0: not in the local collection.
+        return [
+            Paper(id=0, arxiv_id=arxiv_id_of(found[i]["url"]), score=float(scores[i]), **found[i]) for i in best
+        ]
 
     def standalone(self, message: str, history: list[dict]) -> str:
         """Turn a follow-up such as "how is it evaluated?" into a question that can be searched."""
@@ -110,6 +159,10 @@ class Assistant:
 
 def _token(text: str) -> dict:
     return {"type": "token", "text": text}
+
+
+def _offer(question: str, refused: bool, searched: bool = False) -> dict:
+    return {"type": "offer", "query": question, "refused": refused, "searched": searched}
 
 
 def _entry(number: int, paper: Paper) -> str:

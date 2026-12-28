@@ -84,6 +84,16 @@ ol { margin: 0; padding: 0; list-style: none; }
 .followups { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .followups .button { color: var(--muted); }
 .show-sources { display: none; }
+.references { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; line-height: 20px; }
+.references h3 { margin-bottom: 8px; font-size: 14px; }
+.references li { display: flex; gap: 8px; align-items: baseline; margin-bottom: 8px; }
+.references a { color: var(--teal-dark); text-decoration: none; }
+.references a:hover { text-decoration: underline; }
+.references .by { display: block; color: var(--muted); font-size: 12px; }
+.offer { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
+.offer .primary { background: var(--teal); border-color: var(--teal); color: var(--paper); }
+.offer .primary:hover { background: var(--teal-dark); }
+.offer .link { margin-left: 8px; }
 
 .composer { border-top: 1px solid var(--line); padding: 16px 40px 12px; }
 .box { display: flex; align-items: flex-end; gap: 12px; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; background: var(--paper); }
