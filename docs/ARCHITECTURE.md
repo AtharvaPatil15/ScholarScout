@@ -36,8 +36,11 @@ flowchart TB
 ## Decisions
 
 **Two searches, one ranking.** Embeddings find a paper that says the same thing in other words.
-Full-text search (BM25) finds exact names and acronyms that embeddings blur. Each gives its top 50,
-and reciprocal rank fusion merges them: a paper scores `1 / (60 + rank)` in each list it appears in.
+Full-text search (BM25) finds exact names and acronyms that embeddings blur. Each gives its top 100,
+and reciprocal rank fusion merges them: a paper scores `weight / (5 + rank)` in each list it appears
+in, with the embedding list weighted 1.5. These settings were chosen on one set of test questions and
+confirmed on another of 200: on 150,000 papers they put the right paper first 77% of the time
+(74% before) and in the six the model reads 94% of the time (91.5% before).
 
 **No vector database needed.** SQLite holds the text and NumPy the vectors, so there is nothing to host
 and no key to manage. Up to 100,000 papers, one dot product ranks them all. Beyond that, one bit per
@@ -54,11 +57,16 @@ deep learning framework of its own.
 **Refusing is a feature.** If no paper is close enough to the question (`MIN_SCORE`, cosine
 similarity), the assistant says so instead of letting the model answer from memory. The prompt also
 tells the model to say when the papers do not cover the question. Neither is a guarantee: on a spot
-check of 18 research and 14 unrelated questions the scores overlapped (0.65 and up against 0.54 to
-0.71), so the default of 0.63 lets every research question through and stops most, not all, others.
+check, short research questions scored from 0.68 up and unrelated ones from 0.57 to 0.72, so the
+default of 0.65 lets research questions through and stops most, not all, others.
+
+**GPU memory is the limit that matters for speed.** The chat model gets a 5,120-token window: enough for
+six abstracts and the recent conversation, and small enough that the embedding model stays loaded beside
+it on an 8 GB card. Both are loaded when the app starts.
 
 **Local only by default.** The server listens on `127.0.0.1` and refuses other host names. It has no
-accounts or rate limits, so do not expose it to the internet as it is.
+accounts or rate limits, so do not expose it to the internet as it is. The page runs only its own
+script (Content Security Policy) and loads nothing from elsewhere but its two fonts.
 
 ## API
 
@@ -66,4 +74,4 @@ accounts or rate limits, so do not expose it to the internet as it is.
 | --- | --- |
 | `GET /api/status` | Size and dates of the collection, the chat model |
 | `GET /api/search?q=` | The 20 closest papers |
-| `POST /api/chat` | `{message, history, paper_id}` in, newline-delimited JSON out: `sources`, `token`..., `done` or `error` |
+| `POST /api/chat` | `{message, history, paper_id, live}` in, newline-delimited JSON out: `sources`, `token`..., `offer`, `done` or `error` |
