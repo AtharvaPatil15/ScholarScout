@@ -51,3 +51,21 @@ def test_being_offline_on_the_first_run_is_explained(monkeypatch, settings):
     monkeypatch.setattr(cli, "collect", lambda path, count: 0)
     with pytest.raises(SystemExit, match="Check your connection"):
         cli.open_library(settings, 3)
+
+
+def test_the_time_left_ignores_papers_copied_in_an_instant(monkeypatch, capsys, settings):
+    clock = [0.0]
+    monkeypatch.setattr(cli.time, "monotonic", lambda: clock[0])
+
+    def fake_build(*args, progress, **kwargs):
+        progress(0, 10_000)
+        clock[0] = 1
+        progress(8000, 10_000)  # copied from the old index
+        for second in (70, 130):
+            clock[0] = second
+            progress(8000 + second, 10_000)  # one paper a second
+        return 10_000
+
+    monkeypatch.setattr(cli, "build", fake_build)
+    cli.build_index(settings)
+    assert capsys.readouterr().out.split("\r")[-1].split("about ")[1].startswith("31 minutes")

@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 import webbrowser
+from collections import deque
 
 from . import config
 from .assistant import Assistant
@@ -40,12 +41,16 @@ def check_ollama(settings: config.Settings) -> None:
 
 
 def build_index(settings: config.Settings) -> None:
-    began: list[float] = []
+    recent: deque[tuple[float, int]] = deque()
 
     def progress(done: int, total: int) -> None:
-        if not began:
-            began.extend([time.monotonic(), done])
-        rate = (done - began[1]) / max(time.monotonic() - began[0], 1e-9)
+        # Speed over the last minute only: papers copied from the old index go by in an instant
+        # and would make the estimate far too hopeful.
+        now = time.monotonic()
+        recent.append((now, done))
+        while len(recent) > 2 and now - recent[0][0] > 60:
+            recent.popleft()
+        rate = (done - recent[0][1]) / max(now - recent[0][0], 1e-9)
         left = f", about {(total - done) / rate / 60:.0f} minutes left" if rate else ""
         print(f"\r  embedding {done:,} of {total:,} papers{left}      ", end="", flush=True)
 
