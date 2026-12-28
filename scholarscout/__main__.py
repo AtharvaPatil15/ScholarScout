@@ -16,7 +16,13 @@ from .models import LlamaCpp, ModelError, Ollama
 
 
 def make_model(settings: config.Settings):
-    ollama = Ollama(settings.ollama_url, settings.chat_model, settings.embed_model)
+    ollama = Ollama(
+        settings.ollama_url,
+        settings.chat_model,
+        settings.embed_model,
+        chat_gpu_layers=settings.chat_gpu_layers,
+        embed_gpu_layers=settings.embed_gpu_layers,
+    )
     return LlamaCpp(settings.gguf_path, ollama) if settings.gguf_path else ollama
 
 

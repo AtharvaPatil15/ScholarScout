@@ -24,12 +24,21 @@ answer. It runs on your own computer, in the browser or in Discord.
 
 ## Run it
 
-Needs Python 3.10+, [Ollama](https://ollama.com), and about 8 GB of GPU memory for the default model
-(a smaller model also works, more slowly on a CPU).
+Needs Python 3.10+, [Ollama](https://ollama.com), and about 8 GB of GPU memory for the default models
+(a smaller chat model also works, more slowly on a CPU).
 
 ```bash
-ollama pull qwen3:8b
-ollama pull nomic-embed-text
+ollama pull qwen3.5:9b
+ollama pull qwen3-embedding:0.6b
+```
+
+On an 8 GB card, Ollama leaves part of the chat model on the CPU unless told otherwise. Put these two
+lines in a `.env` file to keep it all on the card (questions are then embedded on the CPU, which takes
+well under a tenth of a second):
+
+```
+CHAT_GPU_LAYERS=99
+EMBED_GPU_LAYERS=0
 ```
 
 ```powershell
@@ -41,7 +50,7 @@ ollama pull nomic-embed-text
 ```
 
 The first run creates an environment, downloads 20,000 paper abstracts through arXiv's API, and builds
-the search index. Allow about 25 minutes on a laptop GPU. After that it starts in seconds and opens
+the search index. Allow about half an hour on a laptop GPU. After that it starts in seconds and opens
 `http://localhost:8321`.
 
 Settings (model, port, strictness) are in [.env.example](.env.example). Smaller first run:

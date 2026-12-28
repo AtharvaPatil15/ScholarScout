@@ -5,7 +5,7 @@ flowchart TB
   subgraph Build once
     X[arXiv API] -->|collect| CSV[papers CSV]
     CSV -->|build| DB[(SQLite + full-text index)]
-    CSV -->|build, nomic-embed-text| V[(vectors.npy)]
+    CSV -->|build, qwen3-embedding| V[(vectors.npy)]
   end
   subgraph Each question
     W[Web chat] --> A[Assistant]
