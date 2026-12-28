@@ -220,7 +220,8 @@ def build(
 ) -> int:
     """Embed every paper and write the index. The old index stays until the new one is complete.
 
-    If it is interrupted, running it again continues where it stopped.
+    If it is interrupted, running it again continues where it stopped. Papers that are
+    already in the current index are not embedded again, so adding papers is quick.
     """
     folder.mkdir(parents=True, exist_ok=True)
     database, partial, state_path = folder / "building.db", folder / "building.npy", folder / "building.json"
@@ -239,15 +240,31 @@ def build(
 
     vectors = np.lib.format.open_memmap(partial, mode="r+") if done else None
 
-    def texts(db: sqlite3.Connection, start: int) -> list[str]:
-        rows = db.execute("SELECT title, abstract FROM papers WHERE id > ? ORDER BY id LIMIT ?", (start, batch))
-        return [f"{title}\n\n{abstract}"[:MAX_CHARS] for title, abstract in rows]
+    old_database, old_vectors = _reusable(folder, model)
+
+    def texts(db: sqlite3.Connection, start: int) -> tuple[list[str], list[int | None]]:
+        """A batch of papers to embed, and for each its row in the current index, if it has one."""
+        same = "old.arxiv_id = new.arxiv_id AND old.title = new.title AND old.abstract = new.abstract"
+        found = f"(SELECT old.id FROM old.papers old WHERE {same})" if old_database else "NULL"
+        rows = db.execute(
+            f"SELECT new.title, new.abstract, {found} FROM papers new WHERE new.id > ? ORDER BY new.id LIMIT ?",
+            (start, batch),
+        ).fetchall()
+        return [f"{title}\n\n{abstract}"[:MAX_CHARS] for title, abstract, _ in rows], [old for *_, old in rows]
+
+    def vectors_for(chunk: tuple[list[str], list[int | None]]) -> list:
+        wanted, known = chunk
+        missing = [text for text, old in zip(wanted, known, strict=True) if old is None]
+        fresh = iter(_embed_patiently(embed, missing) if missing else [])
+        return [next(fresh) if old is None else old_vectors[old - 1] for old in known]
 
     with closing(sqlite3.connect(database)) as db, ThreadPoolExecutor(workers) as pool:
+        if old_database:
+            db.execute("ATTACH DATABASE ? AS old", (str(old_database),))
         while done < count:
             starts = range(done, min(done + batch * workers * 4, count), batch)
             chunks = [texts(db, start) for start in starts]
-            for start, result in zip(starts, pool.map(lambda c: _embed_patiently(embed, c), chunks), strict=True):
+            for start, result in zip(starts, pool.map(vectors_for, chunks), strict=True):
                 block = _unit(np.asarray(result, dtype=np.float32))
                 if vectors is None:
                     vectors = np.lib.format.open_memmap(
@@ -277,7 +294,7 @@ def build(
             "categories": [r[0] for r in db.execute("SELECT DISTINCT category FROM papers ORDER BY 1") if r[0]],
             "files": files,
         }
-    del vectors  # Windows cannot rename a file that is still mapped
+    vectors = old_vectors = None  # Windows cannot rename or remove a file that is still mapped
     database.replace(folder / files["db"])
     partial.replace(folder / files["vectors"])
     (folder / "meta.json.new").write_text(json.dumps(meta), encoding="utf-8")
@@ -285,6 +302,18 @@ def build(
     state_path.unlink()
     _remove_old(folder, set(files.values()))
     return count
+
+
+def _reusable(folder: Path, model: str) -> tuple:
+    """The current index's database and vectors, if its embeddings can be copied."""
+    if not (folder / "meta.json").exists():
+        return None, None
+    meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+    files = meta.get("files") or {"db": "papers.db", "vectors": "vectors.npy"}
+    database, vectors = folder / files["db"], folder / files["vectors"]
+    if meta.get("embed_model") != model or not database.exists() or not vectors.exists():
+        return None, None
+    return database, np.load(vectors, mmap_mode="r")
 
 
 def _remove_old(folder: Path, keep: set[str]) -> None:

@@ -100,3 +100,33 @@ def test_building_waits_out_a_model_that_restarts():
         return fake_embed(texts)
 
     assert library_module._embed_patiently(flaky, ["protein"], pause=lambda _: None) == fake_embed(["protein"])
+
+
+def test_adding_papers_embeds_only_the_new_ones(tmp_path):
+    write_csv(tmp_path / "p.csv", PAPERS[:2])
+    build(tmp_path / "p.csv", tmp_path / "data", fake_embed, "fake-embed")
+    write_csv(tmp_path / "p.csv", PAPERS)
+    sent = []
+    build(tmp_path / "p.csv", tmp_path / "data", lambda t: sent.extend(t) or fake_embed(t), "fake-embed")
+    assert [s.split("\n")[0] for s in sent] == [PAPERS[2][1]]
+    grown = Library(tmp_path / "data")
+    assert len(grown) == 3
+    assert grown.by_meaning(fake_embed(["protein"])[0], limit=1) == [(2, pytest.approx(1.0))]
+
+
+def test_another_model_or_a_changed_abstract_is_embedded_again(tmp_path):
+    def embedded(rows, model):
+        write_csv(tmp_path / "p.csv", rows)
+        sent: list[str] = []
+
+        def embed(texts):
+            sent.extend(texts)
+            return fake_embed(texts)
+
+        build(tmp_path / "p.csv", tmp_path / "data", embed, model)
+        return len(sent)
+
+    changed = [(*PAPERS[0][:2], "Rewritten."), *PAPERS[1:]]
+    assert embedded(PAPERS, "fake-embed") == 3
+    assert embedded(PAPERS, "other-model") == 3
+    assert embedded(changed, "other-model") == 1
