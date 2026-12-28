@@ -23,6 +23,7 @@ flowchart TB
 | File | Does |
 | --- | --- |
 | `scholarscout/collect.py` | Downloads titles and abstracts through arXiv's API, politely and resumably |
+| `scholarscout/harvest.py` | Downloads whole subject areas through arXiv's bulk interface (OAI-PMH) |
 | `scholarscout/library.py` | Builds the index and searches it |
 | `scholarscout/assistant.py` | Follow-ups, the decision to refuse, the prompt and the citations |
 | `scholarscout/models.py` | Ollama, or llama.cpp for a GGUF file |
@@ -37,8 +38,14 @@ flowchart TB
 Full-text search (BM25) finds exact names and acronyms that embeddings blur. Each gives its top 50,
 and reciprocal rank fusion merges them: a paper scores `1 / (60 + rank)` in each list it appears in.
 
-**No vector database needed.** 20,000 vectors are a small matrix; one NumPy dot product ranks all of
-them. SQLite holds the text. Nothing to host, no key to manage.
+**No vector database needed.** SQLite holds the text and NumPy the vectors, so there is nothing to host
+and no key to manage. Up to 100,000 papers, one dot product ranks them all. Beyond that, one bit per
+dimension (96 bytes a paper, kept in memory) narrows the field to the closest 12,000, which are then
+compared exactly from disk. On 20,000 papers, comparing 1% exactly this way found 99% of the true top
+ten.
+
+**Building is resumable.** A million abstracts take hours to embed, so progress is saved as it goes, and
+each build writes new files, so the app can keep running on the old index meanwhile.
 
 **One model server.** Ollama serves both the chat model and the embedding model, so the app needs no
 deep learning framework of its own.

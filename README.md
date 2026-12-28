@@ -49,6 +49,20 @@ Optional, set in `.env`: keep the vectors in Pinecone (`pip install pinecone` in
 `VECTOR_STORE=pinecone`, then `.\start.ps1 push-pinecone`), or answer with a GGUF file through
 llama.cpp (`pip install llama-cpp-python`, `LLM_MODEL_PATH`).
 
+### The full collection
+
+The quick start above is 20,000 recent AI papers. To cover all of computer science (AI, security,
+blockchain and more), quantum physics, statistics, electrical engineering and quantitative finance:
+
+```powershell
+.\start.ps1 harvest
+.\start.ps1 build
+```
+
+This is over a million papers: several hours to download and several more to index on a laptop GPU,
+and roughly 10 GB of disk. Both steps can be stopped and run again. To keep the data on another drive,
+set `PAPERS_CSV` and `DATA_DIR` in `.env`. `--sets` picks other arXiv subjects.
+
 ### Discord
 
 Create a bot with the *message content* intent, put `DISCORD_TOKEN` in `.env`, then:
