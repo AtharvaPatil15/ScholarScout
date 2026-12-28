@@ -1,5 +1,7 @@
 # ScholarScout
 
+[![CI](https://github.com/AtharvaPatil15/ScholarScout/actions/workflows/ci.yml/badge.svg)](https://github.com/AtharvaPatil15/ScholarScout/actions/workflows/ci.yml)
+
 A Discord bot that answers research questions from a collection of arXiv papers. It retrieves the
 closest passages from Pinecone, has a local llama.cpp model answer from them, and links the papers
 it used.
