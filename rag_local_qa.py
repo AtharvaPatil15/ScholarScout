@@ -1,5 +1,5 @@
 """
-Retrieval-augmented answers: Pinecone search plus a local llama.cpp model.
+Retrieval-augmented answers: vector search over papers plus a local language model.
 
     python rag_local_qa.py --question "What is federated learning?" [--stream]
 """
@@ -22,30 +22,51 @@ _lock = threading.Lock()
 _models: tuple[Any, Any, Any] | None = None  # (embedder, index, llm)
 
 
+def _open_index(embedder: Any) -> Any:
+    """A local CSV of papers if LOCAL_PAPERS_CSV is set, otherwise the Pinecone index."""
+    path = os.environ.get("LOCAL_PAPERS_CSV", "").strip()
+    if path:
+        from local_backend import LocalIndex
+
+        return LocalIndex.from_csv(path, embedder)
+
+    from pinecone import Pinecone
+
+    client = Pinecone(api_key=config.required("PINECONE_API_KEY"))
+    return client.Index(config.required("PINECONE_INDEX"))
+
+
+def _open_llm() -> Any:
+    """An Ollama model if OLLAMA_MODEL is set, otherwise the llama.cpp model file."""
+    model = os.environ.get("OLLAMA_MODEL", "").strip()
+    if model:
+        from local_backend import OllamaLLM
+
+        return OllamaLLM(model, os.environ.get("OLLAMA_URL", "http://localhost:11434"))
+
+    from llama_cpp import Llama
+
+    model_path = config.required("LLM_MODEL_PATH")
+    if not os.path.exists(model_path):
+        raise RuntimeError(f"No model file at LLM_MODEL_PATH: {model_path}")
+    return Llama(
+        model_path=model_path,
+        n_ctx=int(os.environ.get("LOCAL_LLM_CTX", "4096")),
+        n_threads=int(os.environ.get("LOCAL_LLM_THREADS", "6")),
+        n_gpu_layers=int(os.environ.get("LOCAL_LLM_GPU_LAYERS", "0")),
+        verbose=False,
+    )
+
+
 def load_models() -> tuple[Any, Any, Any]:
     """Load the embedder, the Pinecone index and the LLM once, on first use."""
     global _models
     with _lock:
         if _models is None:
-            from llama_cpp import Llama
-            from pinecone import Pinecone
             from sentence_transformers import SentenceTransformer
 
-            model_path = config.required("LLM_MODEL_PATH")
-            if not os.path.exists(model_path):
-                raise RuntimeError(f"No model file at LLM_MODEL_PATH: {model_path}")
-
-            index = Pinecone(api_key=config.required("PINECONE_API_KEY")).Index(
-                config.required("PINECONE_INDEX")
-            )
-            llm = Llama(
-                model_path=model_path,
-                n_ctx=int(os.environ.get("LOCAL_LLM_CTX", "4096")),
-                n_threads=int(os.environ.get("LOCAL_LLM_THREADS", "6")),
-                n_gpu_layers=int(os.environ.get("LOCAL_LLM_GPU_LAYERS", "0")),
-                verbose=False,
-            )
-            _models = (SentenceTransformer(config.EMBEDDING_MODEL), index, llm)
+            embedder = SentenceTransformer(config.EMBEDDING_MODEL)
+            _models = (embedder, _open_index(embedder), _open_llm())
     return _models
 
 

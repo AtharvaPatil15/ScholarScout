@@ -43,6 +43,18 @@ python clean_arxiv_csv.py scraped_data/arxiv_papers.csv
 python embed_chunks_to_pinecone.py                               # creates the index if it is missing
 ```
 
+### Or run it all on your computer
+
+No Pinecone account and no model file: the papers are indexed in memory and [Ollama](https://ollama.com) writes the answer.
+
+```bash
+ollama pull qwen3:8b
+LOCAL_PAPERS_CSV=scraped_data/arxiv_papers_cleaned.csv OLLAMA_MODEL=qwen3:8b \
+  python rag_local_qa.py --question "What is federated learning?" --stream
+```
+
+The same two settings in `.env` make the Discord bot use them too. The index is rebuilt on each start, so this suits a few thousand papers, not the whole archive.
+
 ## Ask
 
 ```bash
