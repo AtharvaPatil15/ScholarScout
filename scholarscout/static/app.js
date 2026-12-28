@@ -138,6 +138,20 @@ function render(target, text, sources) {
 
 /* ---------- Asking ---------- */
 
+const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth"];
+
+// "Tell me more about paper 2" means the second paper in the list on screen. The model is then
+// given that one paper, so the question it receives says "this paper" instead of a number.
+const PAPER_REFERENCE =
+  /(?:\bthe\s+)?\b(?:(?:paper|source)\s*(?:number\s*|#\s*)?\[?(\d+)\]?(?!\w)|(first|second|third|fourth|fifth|sixth)\s+(?:paper|source)\b(?!\s+(?:on|about|to)\b))|\[(\d+)\]/i;
+
+function referenced(question) {
+  const match = question.match(PAPER_REFERENCE);
+  const number = match ? Number(match[1] || match[3]) || ORDINALS.indexOf(match[2].toLowerCase()) + 1 : 0;
+  const paper = shownSources && shownSources[number - 1];
+  return paper ? { paper, sent: question.replace(PAPER_REFERENCE, "this paper") } : null;
+}
+
 async function* events(response) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -161,7 +175,7 @@ function followToEnd() {
   return scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80;
 }
 
-async function ask(question, paper = focused) {
+async function ask(question, paper = focused, sent = question) {
   if (running) return;
   running = new AbortController();
   setBusy(true);
@@ -185,7 +199,7 @@ async function ask(question, paper = focused) {
     const response = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: question, history: history.slice(-6), paper_id: paper ? paper.id : null }),
+      body: JSON.stringify({ message: sent, history: history.slice(-6), paper_id: paper ? paper.id : null }),
       signal: running.signal,
     });
     if (!response.ok) throw new Error(`The server answered ${response.status}.`);
@@ -223,14 +237,14 @@ async function ask(question, paper = focused) {
     retry.addEventListener("click", () => {
       user.remove();
       answer.remove();
-      ask(question, paper);
+      ask(question, paper, sent);
     });
     box.append(retry);
     answer.append(box);
     return;
   }
   if (!text) return;
-  const asked = paper ? `About the paper "${paper.title}": ${question}` : question;
+  const asked = paper ? `About the paper "${paper.title}": ${sent}` : question;
   history.push({ role: "user", content: asked }, { role: "assistant", content: text.slice(0, 7900) });
   history = history.slice(-6);
   if (sources) {
@@ -307,7 +321,9 @@ $("form").addEventListener("submit", (event) => {
   if (!question) return;
   $("input").value = "";
   grow();
-  ask(question);
+  const pointed = focused ? null : referenced(question);
+  if (pointed) ask(question, pointed.paper, pointed.sent);
+  else ask(question);
 });
 $("input").addEventListener("input", grow);
 $("input").addEventListener("keydown", (event) => {

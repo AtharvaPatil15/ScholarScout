@@ -9,7 +9,11 @@ HISTORY_TURNS = 6
 CITATION = re.compile(r" ?\[\d+(?:\s*,\s*\d+)*\]")
 GREETING = re.compile(r"^\s*(hi|hello|hey|namaste|good (morning|afternoon|evening))\b[\s!.,]*$", re.I)
 THANKS = re.compile(r"^\s*(thanks|thank you|thx|great|cool|ok|okay)\b[\s!.,]*$", re.I)
-HELP = re.compile(r"^\s*(help|what can you do|who are you|what are you)\b[\s!.,?]*$", re.I)
+HELP = re.compile(
+    r"^\s*(help|what can you do|who are you|what are you|what do you (cover|know)( about)?"
+    r"|how many (research )?papers( do you (have|cover)| are (there|in your collection))?)\b[\s!.,?]*$",
+    re.I,
+)
 
 SYSTEM = (
     "You are ScholarScout, a research assistant. Answer the question using only the numbered "

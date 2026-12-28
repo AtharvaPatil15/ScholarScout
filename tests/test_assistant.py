@@ -1,3 +1,6 @@
+import pytest
+
+
 def run(assistant, message, history=None, paper_id=None):
     events = list(assistant.reply(message, history, paper_id))
     text = "".join(e.get("text", "") for e in events)
@@ -51,3 +54,9 @@ def test_old_citation_numbers_are_not_sent_back_to_the_model(assistant, model):
     run(assistant, "how is it evaluated?", history)
 
     assert model.calls[1][1]["content"] == "Attention helps, see."
+
+
+@pytest.mark.parametrize("message", ["How many papers do you have?", "what do you cover", "Who are you?"])
+def test_questions_about_the_assistant_need_no_search(assistant, model, message):
+    text, sources = run(assistant, message)
+    assert "3 arXiv papers" in text and not sources and not model.calls
