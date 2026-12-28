@@ -1,7 +1,7 @@
 # The tests use fakes, so they need neither a model nor torch.
 pytest>=8
 discord.py>=2.3
-python-dotenv>=1.0
+python-dotenv>=1.2.4
 pandas>=2
 beautifulsoup4>=4.12
 lxml>=5

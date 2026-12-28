@@ -1,6 +1,6 @@
 # Bot and retrieval
 discord.py>=2.3
-python-dotenv>=1.0
+python-dotenv>=1.2.4
 pinecone>=5
 sentence-transformers>=3
 llama-cpp-python>=0.3
