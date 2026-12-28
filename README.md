@@ -43,17 +43,19 @@ the search index. Allow about 25 minutes on a laptop GPU. After that it starts i
 Settings (model, port, strictness) are in [.env.example](.env.example). Smaller first run:
 `.\start.ps1 --papers 2000`.
 
-Optional, both through `.env` and `requirements-extras.txt`: keep the vectors in Pinecone
-(`VECTOR_STORE=pinecone`, then `python -m scholarscout push-pinecone`), or answer with a GGUF file
-through llama.cpp (`LLM_MODEL_PATH`).
+The commands below use `.\start.ps1`; on Linux or macOS use `./start.sh` the same way.
+
+Optional, set in `.env`: keep the vectors in Pinecone (`pip install pinecone` into `.venv`,
+`VECTOR_STORE=pinecone`, then `.\start.ps1 push-pinecone`), or answer with a GGUF file through
+llama.cpp (`pip install llama-cpp-python`, `LLM_MODEL_PATH`).
 
 ### Discord
 
 Create a bot with the *message content* intent, put `DISCORD_TOKEN` in `.env`, then:
 
-```bash
-pip install -r requirements-extras.txt
-python -m scholarscout discord
+```powershell
+.\.venv\Scripts\python -m pip install discord.py
+.\start.ps1 discord
 ```
 
 Ask with `!ask <question>`, by mentioning the bot, or in a direct message.
@@ -87,7 +89,7 @@ search returns that paper among 20,000:
 Merging helps most where it matters here, the top five, which is what the answer is written from.
 Word search alone does as well or better elsewhere, partly because questions written from an abstract
 tend to reuse its words; real questions are likely to be harder for it. This measures finding the
-paper, not the quality of the written answer. Reproduce it with `python -m scholarscout eval`.
+paper, not the quality of the written answer. Reproduce it with `.\start.ps1 eval`.
 
 ## Test
 
@@ -103,7 +105,7 @@ quality of answers.
 
 - Only titles and abstracts are indexed, not full papers, so answers cannot go deeper than abstracts.
 - The collection is a snapshot of recent papers listed in cs.CL, cs.LG, cs.AI, cs.CV and cs.IR. Run
-  `python -m scholarscout collect --count 25000` and then `build` to add newer ones.
+  `.\start.ps1 collect --count 25000` and then `.\start.ps1 build` to add newer ones.
 - A small local model can misread an abstract or cite the wrong number. Check the paper.
 - The Pinecone and llama.cpp options are tested with stand-ins or not at all, not against the real
   services.
