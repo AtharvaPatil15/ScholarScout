@@ -1,6 +1,8 @@
 import csv
 
-from scholarscout.collect import collect, paper_id, parse_feed
+import pytest
+
+from scholarscout.collect import collect, paper_id, parse_feed, unfinished
 
 FEED = b"""<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
@@ -58,3 +60,28 @@ def test_a_failing_api_gives_up_instead_of_looping(tmp_path):
         raise OSError("offline")
 
     assert collect(tmp_path / "papers.csv", 10, fetch=broken, pause=lambda _: None) == 0
+
+
+def test_an_interrupted_download_is_remembered_until_it_finishes(tmp_path):
+    out = tmp_path / "papers.csv"
+
+    def stop_after_one_page(category, start):
+        if category != "cs.CL":  # the second category asked for
+            raise KeyboardInterrupt
+        return fake_fetch(category, start)
+
+    with pytest.raises(KeyboardInterrupt):
+        collect(out, 200, fetch=stop_after_one_page, pause=lambda _: None)
+    assert unfinished(out).exists()
+
+    assert collect(out, 200, fetch=fake_fetch, pause=lambda _: None) == 200
+    assert not unfinished(out).exists()
+
+
+def test_rows_follow_the_columns_already_in_the_file(tmp_path):
+    out = tmp_path / "papers.csv"
+    out.write_text("title,url,abstract,read_time\n", encoding="utf-8")
+    collect(out, 3, fetch=fake_fetch, pause=lambda _: None)
+    with out.open(encoding="utf-8", newline="") as handle:
+        row = next(csv.DictReader(handle))
+    assert row["title"] == "t" and row["url"].startswith("https://arxiv.org/abs/")

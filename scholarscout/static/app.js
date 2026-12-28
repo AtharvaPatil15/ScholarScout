@@ -214,6 +214,7 @@ async function ask(question, paper = focused) {
   status.remove();
   running = null;
   setBusy(false);
+  if (!answer.isConnected) return; // "New chat" was pressed: remember nothing from the old one
 
   if (failure) {
     const box = el("p", "error", failure);

@@ -8,7 +8,7 @@ import webbrowser
 
 from . import config
 from .assistant import Assistant
-from .collect import collect
+from .collect import collect, unfinished
 from .library import Library, build
 from .models import LlamaCpp, ModelError, Ollama
 
@@ -43,9 +43,10 @@ def build_index(settings: config.Settings) -> None:
 def open_library(settings: config.Settings, count: int) -> Library:
     """The saved index, made first if this is a fresh clone."""
     if not (settings.data_dir / "vectors.npy").exists():
-        if not settings.csv_path.exists():
+        if not settings.csv_path.exists() or unfinished(settings.csv_path).exists():
             print(f"First run: downloading {count:,} paper abstracts from arXiv. This takes a few minutes.")
-            collect(settings.csv_path, count)
+            if not collect(settings.csv_path, count):
+                raise SystemExit("Could not download any papers from arXiv. Check your connection and run this again.")
         print("First run: building the search index.")
         build_index(settings)
     if settings.vector_store == "pinecone":

@@ -63,17 +63,26 @@ def paper_id(url: str) -> str:
     return url.rsplit("/abs/", 1)[-1].split("v")[0]
 
 
+def unfinished(out: Path) -> Path:
+    """Marker file: a download into `out` has not reached its target."""
+    return out.with_name(out.name + ".partial")
+
+
 def collect(out: Path, total: int, fetch=fetch_page, pause=time.sleep) -> int:
     """Append new papers to `out` until it holds `total`. Safe to stop and run again."""
     out.parent.mkdir(parents=True, exist_ok=True)
+    unfinished(out).touch()  # stays behind if the download is interrupted
     seen: set[str] = set()
+    columns = FIELDS
     if out.exists():
         with out.open(encoding="utf-8", newline="") as handle:
-            seen = {paper_id(row["url"]) for row in csv.DictReader(handle)}
-    new_file = not out.exists()
+            reader = csv.DictReader(handle)
+            seen = {paper_id(row["url"]) for row in reader}
+            columns = reader.fieldnames or FIELDS  # keep the file's own column order
+    new_file = not out.exists() or out.stat().st_size == 0
 
     with out.open("a", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=FIELDS)
+        writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")
         if new_file:
             writer.writeheader()
         per_category = total // len(CATEGORIES) + 1
@@ -106,4 +115,6 @@ def collect(out: Path, total: int, fetch=fetch_page, pause=time.sleep) -> int:
                     logger.info("%s: %d papers so far", category, len(seen))
                     start += PAGE
                     pause(PAUSE_SECONDS)
+    if len(seen) >= total:
+        unfinished(out).unlink(missing_ok=True)
     return len(seen)

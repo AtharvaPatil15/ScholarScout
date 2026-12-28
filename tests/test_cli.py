@@ -5,6 +5,7 @@ from conftest import PAPERS, fake_embed, write_csv
 
 from scholarscout import __main__ as cli
 from scholarscout import config
+from scholarscout.collect import unfinished
 from scholarscout.library import build
 
 
@@ -36,3 +37,17 @@ def test_an_index_from_another_embedding_model_is_refused(settings):
     build(settings.csv_path, settings.data_dir, fake_embed, "some-other-model")
     with pytest.raises(SystemExit, match="scholarscout build"):
         cli.open_library(settings, 10)
+
+
+def test_an_unfinished_download_is_resumed_before_indexing(monkeypatch, settings):
+    write_csv(settings.csv_path, PAPERS[:1])
+    unfinished(settings.csv_path).touch()
+    monkeypatch.setattr(cli.Ollama, "embed", lambda self, texts, kind="document": fake_embed(texts))
+    monkeypatch.setattr(cli, "collect", lambda path, count: write_csv(path, PAPERS) or len(PAPERS))
+    assert len(cli.open_library(settings, 3)) == 3
+
+
+def test_being_offline_on_the_first_run_is_explained(monkeypatch, settings):
+    monkeypatch.setattr(cli, "collect", lambda path, count: 0)
+    with pytest.raises(SystemExit, match="Check your connection"):
+        cli.open_library(settings, 3)
