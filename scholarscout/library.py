@@ -26,8 +26,11 @@ import numpy as np
 from .collect import paper_id
 from .models import ModelError
 
-CANDIDATES = 50  # taken from each ranking before merging
-RRF_K = 60  # reciprocal rank fusion: score = sum of 1 / (RRF_K + rank)
+CANDIDATES = 100  # taken from each ranking before merging
+# Reciprocal rank fusion: score = sum of weight / (RRF_K + rank). These were chosen on the questions
+# in eval/ and confirmed on 200 others: a small RRF_K lets first places count, and meaning leads.
+RRF_K = 5
+MEANING_WEIGHT = 1.5
 MAX_CHARS = 6000  # of title and abstract sent to the embedding model
 EXACT_LIMIT = 100_000  # up to this many papers, compare every vector
 RESCORE = 12000  # candidates compared exactly in a large collection (about 1% of a million)
@@ -104,7 +107,7 @@ class Library:
         query = " OR ".join(f'"{word}"' for word in self._telling(words))
         rows = self._rows(
             "SELECT rowid FROM papers_fts WHERE papers_fts MATCH ? "
-            "ORDER BY bm25(papers_fts, 4.0, 1.0) LIMIT ?",
+            "ORDER BY bm25(papers_fts) LIMIT ?",
             (query, limit),
         )
         return [row[0] for row in rows]
@@ -128,9 +131,9 @@ class Library:
     def search(self, question: str, vector: list[float], k: int = 6) -> list[Paper]:
         meaning = self.by_meaning(vector)
         fused: dict[int, float] = {}
-        for ranking in ([i for i, _ in meaning], self.by_words(question)):
+        for weight, ranking in ((MEANING_WEIGHT, [i for i, _ in meaning]), (1.0, self.by_words(question))):
             for rank, ident in enumerate(ranking):
-                fused[ident] = fused.get(ident, 0.0) + 1 / (RRF_K + rank + 1)
+                fused[ident] = fused.get(ident, 0.0) + weight / (RRF_K + rank + 1)
         papers = []
         query = _unit(np.asarray(vector, dtype=np.float32))
         for ident in sorted(fused, key=fused.get, reverse=True)[:k]:
