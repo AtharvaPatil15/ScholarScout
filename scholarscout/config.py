@@ -41,6 +41,6 @@ def load() -> Settings:
         embed_model=env("EMBED_MODEL", "nomic-embed-text"),
         gguf_path=env("LLM_MODEL_PATH"),
         vector_store=env("VECTOR_STORE", "local"),
-        min_score=float(env("MIN_SCORE", "0.63")),
+        min_score=float(env("MIN_SCORE", "0.65")),
         top_k=int(env("TOP_K", "6")),
     )

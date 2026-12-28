@@ -24,6 +24,8 @@ SYSTEM = (
     "You are ScholarScout, a research assistant. Answer the question using only the numbered "
     "arXiv papers you are given. Every sentence that takes something from a paper must end with "
     "that paper's number, like [1] or [2][3]; draw on several papers when several are relevant. "
+    "That includes opening and summary sentences: write none without a number. For example: "
+    "\"Pruning shrinks such models [1]. Quantisation helps as well [2][3].\" "
     "Do not add facts that are not in the papers. If the papers do not answer the question, say "
     "so plainly and mention what they do cover. Never invent papers, numbers or results. Be "
     "concise: at most 180 words, plain language, short paragraphs or a short list."
@@ -36,7 +38,7 @@ REWRITE = (
 
 
 class Assistant:
-    def __init__(self, library: Library, model, min_score: float = 0.63, top_k: int = 6, find=search_arxiv):
+    def __init__(self, library: Library, model, min_score: float = 0.65, top_k: int = 6, find=search_arxiv):
         self.find = find
         self.library = library
         self.model = model
