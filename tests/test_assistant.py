@@ -60,3 +60,9 @@ def test_old_citation_numbers_are_not_sent_back_to_the_model(assistant, model):
 def test_questions_about_the_assistant_need_no_search(assistant, model, message):
     text, sources = run(assistant, message)
     assert "3 arXiv papers" in text and not sources and not model.calls
+
+
+def test_the_introduction_names_what_the_collection_covers(assistant):
+    assert "retrieval" in assistant.intro()
+    assistant.library.meta["categories"] = ["cs.CR", "quant-ph"]
+    assert "quantum physics" in assistant.intro()

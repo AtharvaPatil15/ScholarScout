@@ -2,24 +2,36 @@
 
 Papers live in SQLite (with a full-text index); their embeddings in one NumPy file.
 A search runs both, by meaning and by words, and merges the two rankings.
+
+A small collection is compared with the question in full. A large one is narrowed
+first with one bit per dimension (kept in memory), and only the closest few
+thousand are then compared exactly (read from disk).
 """
 
 import csv
+import functools
 import json
 import re
 import sqlite3
 import threading
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
 
 from .collect import paper_id
+from .models import ModelError
 
 CANDIDATES = 50  # taken from each ranking before merging
 RRF_K = 60  # reciprocal rank fusion: score = sum of 1 / (RRF_K + rank)
 MAX_CHARS = 6000  # of title and abstract sent to the embedding model
+EXACT_LIMIT = 100_000  # up to this many papers, compare every vector
+RESCORE = 4000  # candidates compared exactly in a large collection
+COMMON = 0.05  # in a large collection, skip words found in more than this share of papers
 STOPWORDS = frozenset(
     "a an and any are as at be been by can could do does for from has have how i in into is it its"
     " me my of on or some than that the their there these this to use used using was we what when"
@@ -45,18 +57,23 @@ class Paper:
 
 class Library:
     def __init__(self, folder: Path):
-        database, vectors = folder / "papers.db", folder / "vectors.npy"
-        if not database.exists() or not vectors.exists():
+        if not (folder / "meta.json").exists():
             raise FileNotFoundError(f"No index in {folder}. Run: python -m scholarscout build")
         self.meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
-        self.vectors = np.load(vectors)
-        # Loaded into memory, so the file can be rebuilt while the app is running (Windows locks open files).
-        source = sqlite3.connect(database)
-        self._db = sqlite3.connect(":memory:", check_same_thread=False)
-        source.backup(self._db)
-        source.close()
+        files = self.meta.get("files") or {"db": "papers.db", "vectors": "vectors.npy"}
+        database = (folder / files["db"]).resolve()
+        # Every build writes new file names, so rebuilding works while the app holds these open.
+        self._db = sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True, check_same_thread=False)
         self._db.row_factory = sqlite3.Row
         self._lock = threading.Lock()
+        self.vectors = np.load(folder / files["vectors"], mmap_mode="r")
+        self._codes = self._mean = None
+        if len(self.vectors) <= EXACT_LIMIT or "codes" not in files:
+            self.vectors = np.asarray(self.vectors, dtype=np.float32)
+        else:
+            with np.load(folder / files["codes"]) as saved:
+                self._codes, self._mean = saved["codes"], saved["mean"]
+        self._count_word = functools.lru_cache(maxsize=4096)(self._count_uncached)
 
     def __len__(self) -> int:
         return len(self.vectors)
@@ -69,11 +86,22 @@ class Library:
         rows = self._rows("SELECT * FROM papers WHERE id = ?", (ident,))
         return Paper(**dict(rows[0])) if rows else None
 
+    def _count_uncached(self, word: str) -> int:
+        return self._rows("SELECT count(*) FROM papers_fts WHERE papers_fts MATCH ?", (f'"{word}"',))[0][0]
+
+    def _telling(self, words: list[str]) -> list[str]:
+        """In a large collection, ranking every paper that says "model" is slow and tells little."""
+        if len(self) <= EXACT_LIMIT:
+            return words
+        rare = [w for w in words if self._count_word(w) <= COMMON * len(self)]
+        return rare or sorted(words, key=self._count_word)[:2]
+
     def by_words(self, question: str, limit: int = CANDIDATES) -> list[int]:
-        words = [w for w in re.findall(r"[A-Za-z0-9]+", question.lower()) if w not in STOPWORDS]
+        found = re.findall(r"[A-Za-z0-9]+", question.lower())
+        words = list(dict.fromkeys(w for w in found if w not in STOPWORDS))
         if not words:
             return []
-        query = " OR ".join(f'"{word}"' for word in dict.fromkeys(words))
+        query = " OR ".join(f'"{word}"' for word in self._telling(words))
         rows = self._rows(
             "SELECT rowid FROM papers_fts WHERE papers_fts MATCH ? "
             "ORDER BY bm25(papers_fts, 4.0, 1.0) LIMIT ?",
@@ -82,11 +110,20 @@ class Library:
         return [row[0] for row in rows]
 
     def by_meaning(self, vector: list[float], limit: int = CANDIDATES) -> list[tuple[int, float]]:
-        scores = self.vectors @ _unit(np.asarray(vector, dtype=np.float32))
+        query = _unit(np.asarray(vector, dtype=np.float32))
+        if self._codes is None:
+            rows = None
+            scores = self.vectors @ query
+        else:
+            bits = _pack(query[None, :] - self._mean)[0]
+            differing = np.bitwise_count(self._codes ^ bits).sum(axis=1, dtype=np.uint16)
+            keep = min(max(RESCORE, limit), len(differing))
+            rows = np.sort(np.argpartition(differing, keep - 1)[:keep])
+            scores = self.vectors[rows].astype(np.float32) @ query
         limit = min(limit, len(scores))
         best = np.argpartition(scores, -limit)[-limit:]
         best = best[np.argsort(scores[best])[::-1]]
-        return [(int(i) + 1, float(scores[i])) for i in best]
+        return [(int(i if rows is None else rows[i]) + 1, float(scores[i])) for i in best]
 
     def search(self, question: str, vector: list[float], k: int = 6) -> list[Paper]:
         meaning = self.by_meaning(vector)
@@ -98,7 +135,7 @@ class Library:
         query = _unit(np.asarray(vector, dtype=np.float32))
         for ident in sorted(fused, key=fused.get, reverse=True)[:k]:
             paper = self.get(ident)
-            paper.score = float(self.vectors[ident - 1] @ query)
+            paper.score = float(self.vectors[ident - 1].astype(np.float32) @ query)
             papers.append(paper)
         return papers
 
@@ -108,28 +145,68 @@ def _unit(array: np.ndarray) -> np.ndarray:
     return array / np.clip(norm, 1e-12, None)
 
 
-def read_papers(csv_path: Path) -> list[dict]:
-    """Rows with a title and abstract, one per arXiv paper."""
-    papers: dict[str, dict] = {}
+def _pack(centred: np.ndarray) -> np.ndarray:
+    """One bit per dimension (which side of the average), in 64-bit words."""
+    bits = np.packbits(centred > 0, axis=1)
+    padding = -bits.shape[1] % 8
+    if padding:
+        bits = np.pad(bits, ((0, 0), (0, padding)))
+    return np.ascontiguousarray(bits).view(np.uint64)
+
+
+def read_papers(csv_path: Path) -> Iterator[dict]:
+    """Rows that have a title and an abstract, one at a time."""
     with csv_path.open(encoding="utf-8", newline="") as handle:
         for row in csv.DictReader(handle):
             title = " ".join((row.get("title") or "").split())
             abstract = " ".join((row.get("abstract") or "").split())
             url = (row.get("url") or "").strip().replace("http://", "https://")
             if title and abstract and url:
-                papers.setdefault(
-                    paper_id(url),
-                    {
-                        "arxiv_id": paper_id(url),
-                        "url": url,
-                        "title": title,
-                        "abstract": abstract,
-                        "authors": (row.get("authors") or "").strip(),
-                        "published": (row.get("published") or "")[:10],
-                        "category": (row.get("category") or "").strip(),
-                    },
-                )
-    return list(papers.values())
+                yield {
+                    "arxiv_id": paper_id(url),
+                    "url": url,
+                    "title": title,
+                    "abstract": abstract,
+                    "authors": (row.get("authors") or "").strip(),
+                    "published": (row.get("published") or "")[:10],
+                    "category": (row.get("category") or "").strip(),
+                }
+
+
+def _write_database(csv_path: Path, database: Path) -> int:
+    database.unlink(missing_ok=True)
+    with closing(sqlite3.connect(database)) as db:
+        return _fill_database(csv_path, db)
+
+
+def _fill_database(csv_path: Path, db: sqlite3.Connection) -> int:
+    db.execute(
+        "CREATE TABLE papers (id INTEGER PRIMARY KEY, arxiv_id TEXT UNIQUE, url TEXT, title TEXT,"
+        " abstract TEXT, authors TEXT, published TEXT, category TEXT)"
+    )
+    db.executemany(
+        "INSERT OR IGNORE INTO papers (arxiv_id, url, title, abstract, authors, published, category)"
+        " VALUES (:arxiv_id, :url, :title, :abstract, :authors, :published, :category)",
+        read_papers(csv_path),
+    )
+    db.execute(
+        "CREATE VIRTUAL TABLE papers_fts USING fts5(title, abstract, content='papers',"
+        " content_rowid='id', tokenize='porter unicode61')"
+    )
+    db.execute("INSERT INTO papers_fts (papers_fts) VALUES ('rebuild')")
+    count = db.execute("SELECT count(*) FROM papers").fetchone()[0]
+    db.commit()
+    return count
+
+
+def _embed_patiently(embed, texts: list[str], pause=time.sleep, attempts: int = 6) -> list[list[float]]:
+    """A long build should survive the model server restarting."""
+    for attempt in range(1, attempts):
+        try:
+            return embed(texts)
+        except ModelError:
+            pause(5 * attempt)
+    return embed(texts)
 
 
 def build(
@@ -139,47 +216,82 @@ def build(
     model: str,
     batch: int = 64,
     progress: Callable[[int, int], None] = lambda done, total: None,
+    workers: int = 1,
 ) -> int:
-    """Embed every paper and write the index. The old index stays until the new one is complete."""
-    papers = read_papers(csv_path)
-    if not papers:
-        raise ValueError(f"No papers with a title and abstract in {csv_path}")
+    """Embed every paper and write the index. The old index stays until the new one is complete.
+
+    If it is interrupted, running it again continues where it stopped.
+    """
     folder.mkdir(parents=True, exist_ok=True)
+    database, partial, state_path = folder / "building.db", folder / "building.npy", folder / "building.json"
+    source = csv_path.stat()
+    signature = [source.st_size, source.st_mtime_ns, model]
+    state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
+    if state.get("signature") != signature or not database.exists():
+        partial.unlink(missing_ok=True)
+        count = _write_database(csv_path, database)
+        if not count:
+            database.unlink()
+            raise ValueError(f"No papers with a title and abstract in {csv_path}")
+        state = {"signature": signature, "count": count, "done": 0}
+        state_path.write_text(json.dumps(state), encoding="utf-8")
+    count, done = state["count"], state["done"] if partial.exists() else 0
 
-    vectors = []
-    for start in range(0, len(papers), batch):
-        texts = [f"{p['title']}\n\n{p['abstract']}"[:MAX_CHARS] for p in papers[start : start + batch]]
-        vectors.extend(embed(texts))
-        progress(min(start + batch, len(papers)), len(papers))
+    vectors = np.lib.format.open_memmap(partial, mode="r+") if done else None
 
-    database = folder / "papers.db.new"
-    database.unlink(missing_ok=True)
-    db = sqlite3.connect(database)
-    db.execute(
-        "CREATE TABLE papers (id INTEGER PRIMARY KEY, arxiv_id TEXT UNIQUE, url TEXT, title TEXT,"
-        " abstract TEXT, authors TEXT, published TEXT, category TEXT)"
-    )
-    db.executemany(
-        "INSERT INTO papers VALUES (:id, :arxiv_id, :url, :title, :abstract, :authors, :published, :category)",
-        [{"id": number, **paper} for number, paper in enumerate(papers, 1)],
-    )
-    db.execute(
-        "CREATE VIRTUAL TABLE papers_fts USING fts5(title, abstract, content='papers',"
-        " content_rowid='id', tokenize='porter unicode61')"
-    )
-    db.execute("INSERT INTO papers_fts (rowid, title, abstract) SELECT id, title, abstract FROM papers")
-    db.commit()
-    db.close()
+    def texts(db: sqlite3.Connection, start: int) -> list[str]:
+        rows = db.execute("SELECT title, abstract FROM papers WHERE id > ? ORDER BY id LIMIT ?", (start, batch))
+        return [f"{title}\n\n{abstract}"[:MAX_CHARS] for title, abstract in rows]
 
-    np.save(folder / "vectors.new.npy", _unit(np.asarray(vectors, dtype=np.float32)))
-    database.replace(folder / "papers.db")
-    (folder / "vectors.new.npy").replace(folder / "vectors.npy")
-    meta = {
-        "papers": len(papers),
-        "embed_model": model,
-        "newest": max(p["published"] for p in papers),
-        "oldest": min(p["published"] for p in papers),
-        "categories": sorted({p["category"] for p in papers if p["category"]}),
-    }
-    (folder / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
-    return len(papers)
+    with closing(sqlite3.connect(database)) as db, ThreadPoolExecutor(workers) as pool:
+        while done < count:
+            starts = range(done, min(done + batch * workers * 4, count), batch)
+            chunks = [texts(db, start) for start in starts]
+            for start, result in zip(starts, pool.map(lambda c: _embed_patiently(embed, c), chunks), strict=True):
+                block = _unit(np.asarray(result, dtype=np.float32))
+                if vectors is None:
+                    vectors = np.lib.format.open_memmap(
+                        partial, mode="w+", dtype=np.float16, shape=(count, block.shape[1])
+                    )
+                vectors[start : start + len(block)] = block
+                done = start + len(block)
+                progress(done, count)
+            vectors.flush()
+            state_path.write_text(json.dumps({**state, "done": done}), encoding="utf-8")
+
+    stamp = time.time_ns()
+    files = {"db": f"papers-{stamp}.db", "vectors": f"vectors-{stamp}.npy"}
+    if vectors is None:  # everything was embedded by an earlier run that stopped just here
+        vectors = np.lib.format.open_memmap(partial, mode="r+")
+    if count > EXACT_LIMIT:
+        files["codes"] = f"codes-{stamp}.npz"
+        mean = vectors[:: max(1, count // EXACT_LIMIT)].astype(np.float32).mean(axis=0)
+        codes = [_pack(vectors[i : i + 50_000].astype(np.float32) - mean) for i in range(0, count, 50_000)]
+        np.savez(folder / files["codes"], codes=np.concatenate(codes), mean=mean)
+    with closing(sqlite3.connect(database)) as db:
+        meta = {
+            "papers": count,
+            "embed_model": model,
+            "newest": db.execute("SELECT max(published) FROM papers").fetchone()[0],
+            "oldest": db.execute("SELECT min(published) FROM papers WHERE published != ''").fetchone()[0],
+            "categories": [r[0] for r in db.execute("SELECT DISTINCT category FROM papers ORDER BY 1") if r[0]],
+            "files": files,
+        }
+    del vectors  # Windows cannot rename a file that is still mapped
+    database.replace(folder / files["db"])
+    partial.replace(folder / files["vectors"])
+    (folder / "meta.json.new").write_text(json.dumps(meta), encoding="utf-8")
+    (folder / "meta.json.new").replace(folder / "meta.json")
+    state_path.unlink()
+    _remove_old(folder, set(files.values()))
+    return count
+
+
+def _remove_old(folder: Path, keep: set[str]) -> None:
+    for pattern in ("papers*.db", "vectors*.npy", "codes*.npz"):
+        for path in folder.glob(pattern):
+            if path.name not in keep:
+                try:
+                    path.unlink()
+                except PermissionError:  # a running app still has it open; removed next time
+                    pass

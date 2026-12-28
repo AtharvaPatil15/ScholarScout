@@ -1,14 +1,16 @@
-"""python -m scholarscout [serve | build | collect | ask | discord | eval]"""
+"""python -m scholarscout [serve | build | collect | harvest | ask | discord | eval]"""
 
 import argparse
 import logging
 import sys
 import threading
+import time
 import webbrowser
 
 from . import config
 from .assistant import Assistant
 from .collect import collect, unfinished
+from .harvest import SETS, harvest
 from .library import Library, build
 from .models import LlamaCpp, ModelError, Ollama
 
@@ -32,17 +34,26 @@ def check_ollama(settings: config.Settings) -> None:
 
 
 def build_index(settings: config.Settings) -> None:
-    def progress(done: int, total: int) -> None:
-        print(f"\r  embedding {done:,} of {total:,} papers", end="", flush=True)
+    began: list[float] = []
 
+    def progress(done: int, total: int) -> None:
+        if not began:
+            began.extend([time.monotonic(), done])
+        rate = (done - began[1]) / max(time.monotonic() - began[0], 1e-9)
+        left = f", about {(total - done) / rate / 60:.0f} minutes left" if rate else ""
+        print(f"\r  embedding {done:,} of {total:,} papers{left}      ", end="", flush=True)
+
+    print("  reading the papers...", flush=True)
     ollama = Ollama(settings.ollama_url, settings.chat_model, settings.embed_model)
-    count = build(settings.csv_path, settings.data_dir, ollama.embed, settings.embed_model, progress=progress)
+    count = build(
+        settings.csv_path, settings.data_dir, ollama.embed, settings.embed_model, progress=progress, workers=4
+    )
     print(f"\nIndexed {count:,} papers in {settings.data_dir}")
 
 
 def open_library(settings: config.Settings, count: int) -> Library:
     """The saved index, made first if this is a fresh clone."""
-    if not (settings.data_dir / "vectors.npy").exists():
+    if not (settings.data_dir / "meta.json").exists():
         if not settings.csv_path.exists() or unfinished(settings.csv_path).exists():
             print(f"First run: downloading {count:,} paper abstracts from arXiv. This takes a few minutes.")
             if not collect(settings.csv_path, count):
@@ -71,6 +82,8 @@ def main(argv: list[str] | None = None) -> None:
     commands.add_parser("build", help="(re)build the index from the papers CSV")
     fetch = commands.add_parser("collect", help="download paper abstracts from arXiv")
     fetch.add_argument("--count", type=int, default=20000)
+    bulk = commands.add_parser("harvest", help="download whole subject areas (hours), then run build")
+    bulk.add_argument("--sets", nargs="+", default=SETS, help=f"arXiv set names (default: {' '.join(SETS)})")
     ask = commands.add_parser("ask", help="ask one question in the terminal")
     ask.add_argument("question")
     commands.add_parser("discord", help="run the Discord bot")
@@ -86,6 +99,10 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.command == "collect":
         print(f"{collect(settings.csv_path, args.count):,} papers in {settings.csv_path}")
+        return
+    if args.command == "harvest":
+        print(f"{harvest(settings.csv_path, args.sets):,} papers in {settings.csv_path}")
+        print("Now run: python -m scholarscout build")
         return
     check_ollama(settings)
     if args.command == "build":

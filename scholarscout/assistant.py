@@ -37,11 +37,17 @@ class Assistant:
         self.min_score = min_score
         self.top_k = top_k
 
+    def subjects(self) -> str:
+        """What the collection covers: the quick download is AI only, the bulk one far wider."""
+        if "quant-ph" in self.library.meta.get("categories", []):
+            return "computer science including AI, security and blockchain, quantum physics, statistics and engineering"
+        return "AI, machine learning, language, vision and retrieval"
+
     def intro(self) -> str:
         meta = self.library.meta
         return (
             f"I'm ScholarScout. I answer research questions from {meta['papers']:,} arXiv papers "
-            f"(AI, machine learning, language, vision and retrieval) published up to "
+            f"({self.subjects()}) published up to "
             f"{meta['newest']}, and I cite the papers I used. Try: *How do researchers reduce "
             "hallucinations in language models?* Then ask follow-ups."
         )
@@ -75,7 +81,7 @@ class Assistant:
         if not papers:
             yield _token(
                 "I couldn't find papers about that in my collection, so I won't guess. I cover "
-                "arXiv research on AI, machine learning, language, vision and retrieval."
+                f"arXiv research on {self.subjects()}."
             )
             return
 

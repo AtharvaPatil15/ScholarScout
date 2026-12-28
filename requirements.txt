@@ -1,5 +1,5 @@
 # What the app needs
 fastapi>=0.110
 uvicorn>=0.29
-numpy>=1.26
+numpy>=2.0
 python-dotenv>=1.0
