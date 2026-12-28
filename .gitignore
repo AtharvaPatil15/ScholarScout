@@ -12,12 +12,13 @@ venv/
 .env
 .env.local
 .env.*
+!.env.example
 
 # Data / outputs
 scraped_data/
 examples/*.csv
 *.csv
-*.json
+vector_ids.json
 *.db
 
 # Editor / OS

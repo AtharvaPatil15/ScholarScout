@@ -5,6 +5,7 @@ import math
 import time
 from datetime import datetime
 from selenium import webdriver
+from selenium.common.exceptions import NoSuchElementException
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 from selenium.webdriver.chrome.options import Options
@@ -12,7 +13,7 @@ from selenium.webdriver.chrome.options import Options
 # ─── CONFIG ────────────────────────────────────────────────────────────────────
 OUTPUT_FOLDER   = "scraped_data"
 OUTPUT_CSV_FILE = "arxiv_papers.csv"
-MAX_PAPERS      = 20000        # Total to scrape
+MAX_PAPERS      = int(os.environ.get("MAX_PAPERS", "20000"))  # upper limit
 PAGE_SIZE       = 25          # arXiv shows 25 results per page by default
 SEARCH_QUERY    = "cat:cs.LG+OR+cat:cs.CR+OR+blockchain+OR+deep+learning" # 2020 time line forward
 RETRY_LIMIT     = 3
@@ -64,7 +65,7 @@ def extract_page_results(driver):
             try:
                 abs_elem = li.find_element(By.CSS_SELECTOR, 'span.abstract-full')
                 raw_abs = abs_elem.get_attribute('innerText')
-            except:
+            except NoSuchElementException:
                 raw_abs = li.find_element(By.CSS_SELECTOR, 'span.abstract-short').text
             abstract = raw_abs.replace('▼ less', '').replace('▲ more', '').strip().replace('\n', ' ')
 

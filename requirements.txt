@@ -1,18 +1,14 @@
-# requirements.txt
-pandas
-beautifulsoup4
-lxml
-langdetect
-tqdm
-regex
+# Bot and retrieval
+discord.py>=2.3
+python-dotenv>=1.0
+pinecone>=5
+sentence-transformers>=3
+llama-cpp-python>=0.3
 
-discord.py
-python-dotenv
-aiohttp
-
-sentence-transformers
-pinecone
-
-torch
-transformers
-
+# Data pipeline
+pandas>=2
+beautifulsoup4>=4.12
+lxml>=5
+langdetect>=1.0.9
+tqdm>=4.66
+selenium>=4.20
