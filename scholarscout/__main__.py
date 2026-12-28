@@ -148,8 +148,12 @@ def main(argv: list[str] | None = None) -> None:
 
         url = f"http://localhost:{args.port}"
         print(f"ScholarScout: {len(library):,} papers. Open {url}  (Ctrl+C stops it)")
-        # Load the chat model now, so the first question in a demo is not the slow one.
-        threading.Thread(target=lambda: list(model.chat([{"role": "user", "content": "hi"}], 1)), daemon=True).start()
+        # Load both models now, so the first question in a demo is not the slow one.
+        def warm_up() -> None:
+            model.embed(["hello"], kind="query")
+            list(model.chat([{"role": "user", "content": "hi"}], 1))
+
+        threading.Thread(target=warm_up, daemon=True).start()
         if not args.no_browser:
             threading.Timer(1.5, webbrowser.open, [url]).start()
         uvicorn.run(create_app(assistant), host="127.0.0.1", port=args.port, log_level="warning")

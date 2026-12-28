@@ -10,6 +10,7 @@ from .find import FindError, search_arxiv
 from .library import Library, Paper
 
 HISTORY_TURNS = 6
+TURN_CHARS = 1500  # of each earlier turn, so a long chat cannot crowd out the papers
 CITATION = re.compile(r" ?\[\d+(?:\s*,\s*\d+)*\]")
 GREETING = re.compile(r"^\s*(hi|hello|hey|namaste|good (morning|afternoon|evening))\b[\s!.,]*$", re.I)
 THANKS = re.compile(r"^\s*(thanks|thank you|thx|great|cool|ok|okay)\b[\s!.,]*$", re.I)
@@ -72,7 +73,7 @@ class Assistant:
         """
         # Old citation numbers point at old source lists, so the model must not see them again.
         history = [
-            {"role": turn["role"], "content": CITATION.sub("", turn["content"])}
+            {"role": turn["role"], "content": CITATION.sub("", turn["content"])[:TURN_CHARS]}
             for turn in (history or [])[-HISTORY_TURNS:]
         ]
         if GREETING.match(message) or HELP.match(message):

@@ -9,6 +9,11 @@ from collections.abc import Iterator
 Messages = list[dict]
 
 
+# Room for six abstracts, the recent conversation and the answer. A larger window takes more GPU
+# memory, and on an 8 GB card that pushes the embedding model out between questions.
+NUM_CTX = 5120
+
+
 class ModelError(RuntimeError):
     """The model server cannot be reached or refused the request."""
 
@@ -48,7 +53,7 @@ class Ollama:
             "stream": True,
             "think": False,  # reasoning models answer directly instead of thinking for minutes
             "keep_alive": "30m",
-            "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": max_tokens},
+            "options": {"temperature": 0.2, "num_ctx": NUM_CTX, "num_predict": max_tokens},
         }
         with self._open("/api/chat", body) as response:
             for line in response:
