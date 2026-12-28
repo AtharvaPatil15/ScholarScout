@@ -6,7 +6,7 @@ sentence-transformers>=3
 llama-cpp-python>=0.3
 
 # Data pipeline
-pandas>=2
+pandas>=3.1.2
 beautifulsoup4>=4.12
 lxml>=5
 langdetect>=1.0.9
