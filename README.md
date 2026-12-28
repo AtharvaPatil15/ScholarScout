@@ -2,73 +2,80 @@
 
 [![CI](https://github.com/AtharvaPatil15/ScholarScout/actions/workflows/ci.yml/badge.svg)](https://github.com/AtharvaPatil15/ScholarScout/actions/workflows/ci.yml)
 
-A Discord bot that answers research questions from a collection of arXiv papers. It retrieves the
-closest passages from Pinecone, has a local llama.cpp model answer from them, and links the papers
-it used.
+A research assistant you can talk to. Ask a question and it answers from 20,000 recent arXiv papers
+(AI, machine learning, language, vision, retrieval), cites them, and shows each paper beside the
+answer. It runs entirely on your own computer, in the browser or in Discord.
 
-[![Watch the ScholarScout demo video](docs/media/demo-poster.jpg)](docs/media/demo.mp4?raw=true)
+[![ScholarScout answering a question, with its sources beside it](docs/media/demo-poster.jpg)](docs/media/demo.mp4?raw=true)
 
-**[Watch the demo video](docs/media/demo.mp4?raw=true).** Recorded from the real command line with a ten-paper sample and a local model; the wait for the model is shortened. The voice is computer-generated.
+**[Watch the demo video](docs/media/demo.mp4?raw=true).** Recorded from the running app; waits for the model are shortened and the voice is computer-generated.
 
-![A short clip from the demo](docs/media/demo.gif)
+## What it does
+
+- **Answers with citations.** Every number in an answer opens the paper it came from.
+- **Follow-up questions.** "How is it evaluated?" is understood from the conversation.
+- **Ask about one paper.** Pick a source and question only that paper.
+- **Browse.** Search the collection without a written answer.
+- **Says when it does not know.** Questions far from every paper are declined instead of guessed.
+
+## Run it
+
+Needs Python 3.10+, [Ollama](https://ollama.com), and about 8 GB of GPU memory for the default model
+(a smaller model also works, more slowly on a CPU).
+
+```bash
+ollama pull qwen3:8b
+ollama pull nomic-embed-text
+```
+
+```powershell
+.\start.ps1
+```
+
+```bash
+./start.sh
+```
+
+The first run creates an environment, downloads 20,000 paper abstracts through arXiv's API, and builds
+the search index. Allow about 25 minutes on a laptop GPU. After that it starts in seconds and opens
+`http://localhost:8321`.
+
+Settings (model, port, strictness) are in [.env.example](.env.example). Smaller first run:
+`.\start.ps1 --papers 2000`.
+
+Optional, both through `.env` and `requirements-extras.txt`: keep the vectors in Pinecone
+(`VECTOR_STORE=pinecone`, then `python -m scholarscout push-pinecone`), or answer with a GGUF file
+through llama.cpp (`LLM_MODEL_PATH`).
+
+### Discord
+
+Create a bot with the *message content* intent, put `DISCORD_TOKEN` in `.env`, then:
+
+```bash
+pip install -r requirements-extras.txt
+python -m scholarscout discord
+```
+
+Ask with `!ask <question>`, by mentioning the bot, or in a direct message.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  A[arXiv search pages] -->|scrape_arxiv_selenium.py| B[Raw CSV]
-  B -->|clean_arxiv_csv.py| C[Cleaned CSV]
-  C -->|embed_chunks_to_pinecone.py| P[(Pinecone)]
-  U[Discord user] <--> D[discord_bot.py]
-  D --> R[rag_local_qa.py]
-  R -->|closest passages| P
-  R -->|prompt with those passages| L[Local GGUF model, llama.cpp]
+  Q[Question] --> R[Rewrite follow-up]
+  R --> E[Search by meaning]
+  R --> B[Search by words]
+  E --> F[Merge rankings]
+  B --> F
+  F -->|close enough?| L[Local model writes a cited answer]
+  F -->|nothing close| N[Says it does not know]
 ```
 
-- **Embeddings** are computed locally with `all-MiniLM-L6-v2`; no paid model API is needed.
-- **Generation** runs on your machine, one request at a time, streamed into a single message.
-- Replies cannot ping anyone, and errors are logged, not shown in the channel.
+Details and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Set up
+## How good is the search?
 
-Needs Python 3.12, a [Pinecone](https://www.pinecone.io/) key, a Discord bot token with the
-*message content* intent, and a GGUF model file.
-
-```bash
-python -m venv .venv
-. .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env          # then fill it in
-```
-
-## Build the index
-
-```bash
-python scrape_arxiv_selenium.py                                  # needs Chrome; MAX_PAPERS sets the limit
-python clean_arxiv_csv.py scraped_data/arxiv_papers.csv
-python embed_chunks_to_pinecone.py                               # creates the index if it is missing
-```
-
-### Or run it all on your computer
-
-No Pinecone account and no model file: the papers are indexed in memory and [Ollama](https://ollama.com) writes the answer.
-
-```bash
-ollama pull qwen3:8b
-LOCAL_PAPERS_CSV=scraped_data/arxiv_papers_cleaned.csv OLLAMA_MODEL=qwen3:8b \
-  python rag_local_qa.py --question "What is federated learning?" --stream
-```
-
-The same two settings in `.env` make the Discord bot use them too. The index is rebuilt on each start, so this suits a few thousand papers, not the whole archive.
-
-## Ask
-
-```bash
-python rag_local_qa.py --question "What is federated learning?" --stream
-python discord_bot.py
-```
-
-In Discord, use `!ask <question>`, mention the bot, or send it a direct message.
+<!-- EVAL -->
 
 ## Test
 
@@ -77,16 +84,25 @@ pip install -r requirements-test.txt
 pytest
 ```
 
-The tests replace the model, Pinecone and Discord with fakes, so they need no keys. They do not
-measure answer quality.
+The tests use fake models, so they need no Ollama, keys or network. They check behaviour, not the
+quality of answers.
 
 ## Limitations
 
-- Only titles and abstracts are indexed, not full papers.
-- Each question stands alone; the bot keeps no conversation history.
-- The scraper depends on the layout of arXiv's search pages and can break when it changes.
-- Answer quality has not been evaluated.
+- Only titles and abstracts are indexed, not full papers, so answers cannot go deeper than abstracts.
+- The collection is a snapshot of recent papers listed in cs.CL, cs.LG, cs.AI, cs.CV and cs.IR. Run
+  `python -m scholarscout collect --count 25000` and then `build` to add newer ones.
+- A small local model can misread an abstract or cite the wrong number. Check the paper.
+- The Pinecone and llama.cpp options are tested with stand-ins or not at all, not against the real
+  services.
+- One user at a time in practice, since one model writes the answers. No accounts; it listens only on
+  your own machine.
+
+## Thanks
+
+Paper metadata comes from [arXiv](https://arxiv.org). Thank you to arXiv for use of its open access
+interoperability. This project is not endorsed by arXiv.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The papers belong to their authors.

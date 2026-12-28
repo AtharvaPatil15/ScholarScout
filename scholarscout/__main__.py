@@ -1,0 +1,136 @@
+"""python -m scholarscout [serve | build | collect | ask | discord | eval]"""
+
+import argparse
+import logging
+import sys
+import threading
+import webbrowser
+
+from . import config
+from .assistant import Assistant
+from .collect import collect
+from .library import Library, build
+from .models import LlamaCpp, ModelError, Ollama
+
+
+def make_model(settings: config.Settings):
+    ollama = Ollama(settings.ollama_url, settings.chat_model, settings.embed_model)
+    return LlamaCpp(settings.gguf_path, ollama) if settings.gguf_path else ollama
+
+
+def check_ollama(settings: config.Settings) -> None:
+    """Fail early, with the command that fixes it."""
+    ollama = Ollama(settings.ollama_url, settings.chat_model, settings.embed_model)
+    try:
+        installed = ollama.installed()
+    except ModelError as error:
+        raise SystemExit(f"{error}\nInstall it from https://ollama.com and start it.") from error
+    needed = [settings.embed_model] + ([] if settings.gguf_path else [settings.chat_model])
+    missing = [name for name in needed if name not in installed]
+    if missing:
+        raise SystemExit("Download the models first:\n" + "\n".join(f"  ollama pull {m}" for m in missing))
+
+
+def build_index(settings: config.Settings) -> None:
+    def progress(done: int, total: int) -> None:
+        print(f"\r  embedding {done:,} of {total:,} papers", end="", flush=True)
+
+    ollama = Ollama(settings.ollama_url, settings.chat_model, settings.embed_model)
+    count = build(settings.csv_path, settings.data_dir, ollama.embed, settings.embed_model, progress=progress)
+    print(f"\nIndexed {count:,} papers in {settings.data_dir}")
+
+
+def open_library(settings: config.Settings, count: int) -> Library:
+    """The saved index, made first if this is a fresh clone."""
+    if not (settings.data_dir / "vectors.npy").exists():
+        if not settings.csv_path.exists():
+            print(f"First run: downloading {count:,} paper abstracts from arXiv. This takes a few minutes.")
+            collect(settings.csv_path, count)
+        print("First run: building the search index.")
+        build_index(settings)
+    if settings.vector_store == "pinecone":
+        from .pinecone_store import PineconeLibrary
+
+        library = PineconeLibrary(settings.data_dir)
+    else:
+        library = Library(settings.data_dir)
+    if library.meta["embed_model"] != settings.embed_model:
+        raise SystemExit(f"The index was built with {library.meta['embed_model']}. Run: python -m scholarscout build")
+    return library
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="python -m scholarscout", description=__doc__)
+    commands = parser.add_subparsers(dest="command")
+    serve = commands.add_parser("serve", help="web chat (the default)")
+    for target in (parser, serve):
+        target.add_argument("--port", type=int, default=8321)
+        target.add_argument("--no-browser", action="store_true")
+        target.add_argument("--papers", type=int, default=20000, help="to download on first run")
+    commands.add_parser("build", help="(re)build the index from the papers CSV")
+    fetch = commands.add_parser("collect", help="download paper abstracts from arXiv")
+    fetch.add_argument("--count", type=int, default=20000)
+    ask = commands.add_parser("ask", help="ask one question in the terminal")
+    ask.add_argument("question")
+    commands.add_parser("discord", help="run the Discord bot")
+    commands.add_parser("push-pinecone", help="copy the vectors to a Pinecone index")
+    evaluate = commands.add_parser("eval", help="measure how well search finds the right paper")
+    evaluate.add_argument("--generate", type=int, metavar="N", help="first write N new questions")
+    args = parser.parse_args(argv)
+
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    settings = config.load()
+
+    if args.command == "collect":
+        print(f"{collect(settings.csv_path, args.count):,} papers in {settings.csv_path}")
+        return
+    check_ollama(settings)
+    if args.command == "build":
+        build_index(settings)
+        return
+
+    library = open_library(settings, getattr(args, "papers", 20000))
+    if args.command == "push-pinecone":
+        from .pinecone_store import open_index, push
+
+        print(f"Pushed {push(library, open_index(library.vectors.shape[1])):,} vectors")
+        return
+    model = make_model(settings)
+    assistant = Assistant(library, model, settings.min_score, settings.top_k)
+
+    if args.command == "ask":
+        sources = []
+        for event in assistant.reply(args.question):
+            if event["type"] == "sources":
+                sources = event["sources"]
+            else:
+                print(event["text"], end="", flush=True)
+        print("\n")
+        for number, paper in enumerate(sources, 1):
+            print(f"[{number}] {paper['title']}\n    {paper['url']}")
+    elif args.command == "discord":
+        from .discord_bot import run
+
+        run(assistant)
+    elif args.command == "eval":
+        from .evaluate import run
+
+        run(library, model, settings, args.generate)
+    else:
+        import uvicorn
+
+        from .web import create_app
+
+        url = f"http://localhost:{args.port}"
+        print(f"ScholarScout: {len(library):,} papers. Open {url}  (Ctrl+C stops it)")
+        # Load the chat model now, so the first question in a demo is not the slow one.
+        threading.Thread(target=lambda: list(model.chat([{"role": "user", "content": "hi"}], 1)), daemon=True).start()
+        if not args.no_browser:
+            threading.Timer(1.5, webbrowser.open, [url]).start()
+        uvicorn.run(create_app(assistant), host="127.0.0.1", port=args.port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

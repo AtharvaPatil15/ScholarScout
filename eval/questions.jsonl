@@ -1,0 +1,100 @@
+{"arxiv_id": "2612.07106", "question": "How can we detect jailbreak attacks on large vision-language models by understanding how they affect the model's internal safety processes?"}
+{"arxiv_id": "2612.31968", "question": "How effective is imitation learning compared to reinforcement learning in developing a competitive fighting-game agent?"}
+{"arxiv_id": "2612.27330", "question": "How can we make high-dimensional Earth embeddings more interpretable while preserving their information content?"}
+{"arxiv_id": "2612.11965", "question": "How can we evaluate the performance of AI agents in completing the full workflow of mortgage loan processing?"}
+{"arxiv_id": "2611.39339", "question": "How can a speech recognition model improve the recognition of named entities and rare words in Thai without requiring high computational resources?"}
+{"arxiv_id": "2609.02944", "question": "How can a system improve the accuracy and reliability of generating SQL queries from natural language by addressing schema complexity and query ambiguity?"}
+{"arxiv_id": "2611.27348", "question": "How can we improve the accuracy and credit assignment in long-form text generation by adjusting the supervision granularity?"}
+{"arxiv_id": "2611.36508", "question": "How can sparse-view CT reconstruction be improved to maintain accurate pulmonary nodule measurements?"}
+{"arxiv_id": "2605.26717", "question": "How can large language models be effectively adapted to incorporate both user behavior and semantic preferences for personalized recommendations?"}
+{"arxiv_id": "2612.06254", "question": "How can text simplification evaluation be improved by learning from human preferences rather than absolute quality targets?"}
+{"arxiv_id": "2610.37005", "question": "How can a recommendation system effectively capture and utilize multiple distinct user intents in sequential recommendations?"}
+{"arxiv_id": "2612.12201", "question": "How can graph-based deep learning models be used to discover new DNA gyrase inhibitor antibiotics from chemical data?"}
+{"arxiv_id": "2612.18472", "question": "How can a retrieval system dynamically adjust its search strategy to effectively gather evidence across multiple steps and contexts?"}
+{"arxiv_id": "2611.31975", "question": "How can cross-lingual performance in different tasks be improved by modifying specific layers in a multilingual model?"}
+{"arxiv_id": "2612.10540", "question": "How can a model effectively generalize moving object segmentation across different LiDAR sensor types?"}
+{"arxiv_id": "2612.16585", "question": "How can we generate realistic and anatomically accurate hand movements based on natural language descriptions?"}
+{"arxiv_id": "2611.40623", "question": "How do different attention architectures and positional encodings affect a model's ability to retrieve information from very long contexts?"}
+{"arxiv_id": "2612.05089", "question": "How can agents dynamically generate new research questions based on emerging observations to expand their scientific exploration beyond initial goals?"}
+{"arxiv_id": "2611.29284", "question": "How can we effectively measure and combine uncertainty from both input and output sides in multimodal intention analysis?"}
+{"arxiv_id": "2608.02477", "question": "How can recommendation systems effectively generate item suggestions when dealing with unpaired and modality-agnostic data?"}
+{"arxiv_id": "2612.14158", "question": "How can motion capture data improve the control and interaction capabilities of humanoid robots in table tennis?"}
+{"arxiv_id": "2612.05680", "question": "How effective is a small language model in handling Brazilian-specific tasks and examinations compared to other compact models?"}
+{"arxiv_id": "2609.01618", "question": "How can multiple retrieval methods and evidence verification improve the accuracy of cloud document search in telecom operations?"}
+{"arxiv_id": "2612.40738", "question": "How can we optimize macro scaling in MXFP4 quantization to reduce quantization errors while maintaining efficient inference?"}
+{"arxiv_id": "2612.10015", "question": "How can neural models be made to better capture the physical constraints and causal relationships in drug-target interactions?"}
+{"arxiv_id": "2605.26385", "question": "How can we efficiently train an early-stage ranker in a two-stage retrieval system while reducing the variance of policy gradient methods?"}
+{"arxiv_id": "2612.04036", "question": "How can early errors in medical reasoning be identified and corrected to improve overall diagnostic accuracy?"}
+{"arxiv_id": "2606.05931", "question": "How can a person retrieval system effectively determine which modalities (audio or visual) to use for a given query in a real-world video archive?"}
+{"arxiv_id": "2605.18752", "question": "How effective are different representation methods in accurately identifying domain experts for peer review assignments?"}
+{"arxiv_id": "2612.26218", "question": "How can we accurately measure the 3D shape of a moving object during a structured-light scan using event cameras?"}
+{"arxiv_id": "2612.10995", "question": "How can a single large model be adapted to perform effectively across a continuous range of smaller sizes without additional training?"}
+{"arxiv_id": "2612.11848", "question": "How can we estimate the effect of a treatment policy that incrementally changes the probability of treatment in observational studies?"}
+{"arxiv_id": "2612.12906", "question": "How can voice agents effectively handle turn boundaries and listening challenges in telephone conversations without relying on cloud-based LLMs?"}
+{"arxiv_id": "2607.22949", "question": "How much does the choice of evaluation method affect the performance of large language models in product attribute extraction compared to model selection and prompting strategies?"}
+{"arxiv_id": "2612.37461", "question": "How can the pattern of observations help identify individual causal factors in a system with partial observability?"}
+{"arxiv_id": "2612.20803", "question": "How can the failure of hallucination mitigations across different tasks in vision-language models be explained geometrically?"}
+{"arxiv_id": "2612.16212", "question": "How can infrared small targets be analyzed and interpreted beyond just detecting their presence in complex backgrounds?"}
+{"arxiv_id": "2612.33735", "question": "How can we efficiently simulate the 3+1D viscous hydrodynamic evolution of the quark-gluon plasma while maintaining physical accuracy and generalization across different collision centralities?"}
+{"arxiv_id": "2608.24079", "question": "How does maintaining an open index for new items affect recommendation performance compared to traditional methods?"}
+{"arxiv_id": "2611.13560", "question": "Is rewarding intermediate steps in language model training effective when accounting for computational costs?"}
+{"arxiv_id": "2606.19719", "question": "How can we better evaluate semantic caching systems to ensure they perform well in real-world deployment?"}
+{"arxiv_id": "2612.13303", "question": "How can we make a complex, machine-verified mathematical proof understandable to human readers while preserving its logical integrity?"}
+{"arxiv_id": "2607.14161", "question": "How can we optimize the timing of shopping content recommendations to enhance user engagement without overwhelming them?"}
+{"arxiv_id": "2612.22045", "question": "How can I quickly build and test a working multimodal sensor fusion system without deep expertise in fusion theory?"}
+{"arxiv_id": "2611.22027", "question": "How can multiple human judgments be combined to create a reliable and transparent fact-checking system for AI-generated text?"}
+{"arxiv_id": "2605.28810", "question": "How can a music recommendation system effectively optimize for users' emotional states when direct feedback is not feasible?"}
+{"arxiv_id": "2606.18947", "question": "How can search functionality be separated from reasoning in large language models to improve efficiency and control?"}
+{"arxiv_id": "2612.20306", "question": "How can we effectively analyze and visualize patterns in data that combine both functional curves and vector measurements?"}
+{"arxiv_id": "2612.38176", "question": "How can we efficiently adapt pre-trained models for line art colorization with limited training data and without requiring extensive manual annotations?"}
+{"arxiv_id": "2611.25705", "question": "How can a system effectively capture and utilize both the sequence of user interactions and the underlying behavioral patterns to improve long-term memory and cross-user learning?"}
+{"arxiv_id": "2608.10240", "question": "How can a multi-modal recommendation system maintain performance when some modalities are missing during inference?"}
+{"arxiv_id": "2612.03368", "question": "How does the number of tokens per word affect the quality of language models trained on Devanagari text?"}
+{"arxiv_id": "2607.03325", "question": "How can we accurately extract and structure legal reasoning from court judgments while ensuring reliable citation references?"}
+{"arxiv_id": "2612.05414", "question": "How can a system efficiently retrieve and reason across multiple documents to answer complex multi-hop questions without relying on extensive LLM indexing or cross-encoder methods?"}
+{"arxiv_id": "2612.14756", "question": "How can time-series data from cyber-physical systems be used to automatically create interpretable diagnosis models without manual expert input?"}
+{"arxiv_id": "2611.27743", "question": "How can crawl prioritization be optimized to enhance comprehensive coverage and reduce redundancy in web archiving?"}
+{"arxiv_id": "2612.17357", "question": "How can we efficiently reuse and repair cached context chunks to improve the performance of large language model serving while reducing unnecessary memory usage?"}
+{"arxiv_id": "2612.12852", "question": "How can language priors in large multimodal models be reduced while maintaining performance on visual tasks?"}
+{"arxiv_id": "2612.11115", "question": "How can natural language be transformed into a structured, executable representation of dynamic scene evolution?"}
+{"arxiv_id": "2612.00333", "question": "How can small vision models be designed to achieve both high accuracy and fast inference while operating within strict parameter limits?"}
+{"arxiv_id": "2612.03810", "question": "How can an image be protected against generative editing while still allowing for traceability of any modifications made?"}
+{"arxiv_id": "2611.37686", "question": "How can a system effectively retain and retrieve detailed egocentric video memories over extended periods while processing streaming data in real time?"}
+{"arxiv_id": "2612.16721", "question": "How can we accurately reconstruct a continuous, watertight 3D geometry from sparse multi-view images without requiring ground truth data or per-scene optimization?"}
+{"arxiv_id": "2612.39477", "question": "How can an AI system effectively support students in developing critical thinking through structured argumentation?"}
+{"arxiv_id": "2612.22359", "question": "How can background neural activity in resting-state EEG be effectively suppressed to improve the detection of motor-intention onset signals?"}
+{"arxiv_id": "2612.03979", "question": "How can financial news influence next-day stock returns, and what factors affect the reliability of text-based forecasts?"}
+{"arxiv_id": "2611.34092", "question": "How can we improve the efficiency of speculative decoding without increasing inference costs?"}
+{"arxiv_id": "2606.11700", "question": "How can we efficiently rerank large numbers of documents using large language models while reducing computational costs?"}
+{"arxiv_id": "2612.16572", "question": "How can visual tokens in 3D models be repaired to maintain spatial reasoning accuracy when point clouds are degraded?"}
+{"arxiv_id": "2609.29933", "question": "How do different pipeline strategies affect the performance of vision-language models in long-document question answering?"}
+{"arxiv_id": "2611.33098", "question": "How can using a smaller language model to handle simple subtasks reduce the computational cost of a larger language model without affecting overall performance?"}
+{"arxiv_id": "2612.00879", "question": "How can an automated system ensure safe and coordinated aircraft navigation in shared airspace using reinforcement learning?"}
+{"arxiv_id": "2612.05238", "question": "How can we effectively identify and locate specific temporal errors in AI-generated videos at the frame or segment level?"}
+{"arxiv_id": "2612.21590", "question": "How can EEG signals be effectively used to detect vowels in whispered speech despite challenges with timing and channel limitations?"}
+{"arxiv_id": "2603.29631", "question": "How can we improve cross-modal retrieval performance on edge cameras by reducing redundant video frames?"}
+{"arxiv_id": "2611.38964", "question": "How can image descriptions be generated to better match specific vocabulary, syntax, and length requirements?"}
+{"arxiv_id": "2611.13498", "question": "How do compositional equivalences and module coverage differences impact the generalization performance of models on unseen compositional tasks?"}
+{"arxiv_id": "2610.27306", "question": "How can we efficiently perform large-K approximate vector search on a massive dataset while maintaining high recall and minimizing computational resources?"}
+{"arxiv_id": "2612.16588", "question": "How can a single video be used to generate synchronized multi-view virtual try-on videos of a garment?"}
+{"arxiv_id": "2612.27737", "question": "How can we efficiently reduce the number of parameters and computational operations in deep CNNs without sacrificing accuracy?"}
+{"arxiv_id": "2612.01182", "question": "How well do different data selection models predict the quality of the data they choose, compared to human judgments?"}
+{"arxiv_id": "2612.31577", "question": "How can a single policy be trained to control a wide variety of robot embodiments with different physical and sensory characteristics?"}
+{"arxiv_id": "2612.36477", "question": "How can a researcher efficiently gather comprehensive and multilingual evidence for variant classification in clinical genetics?"}
+{"arxiv_id": "2612.14862", "question": "How can we accurately align a LiDAR point cloud with a target image without relying on intermediate 2D-3D correspondences or iterative optimization?"}
+{"arxiv_id": "2612.17625", "question": "How can a system effectively gather necessary user information through conversation without prior user data?"}
+{"arxiv_id": "2611.36635", "question": "How can a dataset with varied writing conditions and annotations help improve the accuracy of handwritten Bangla recognition systems?"}
+{"arxiv_id": "2609.11942", "question": "How can recommendation systems better balance user control with effective information retrieval?"}
+{"arxiv_id": "2606.15252", "question": "How can incorporating both positive and negative user behaviors improve sequential modeling for better prediction performance?"}
+{"arxiv_id": "2612.11264", "question": "How can an attacker effectively bypass security measures in large language models without following predefined strategies or interaction structures?"}
+{"arxiv_id": "2612.01675", "question": "How can a system autonomously handle complex, physics-dependent commissioning tasks in a particle accelerator while ensuring safety and adaptability?"}
+{"arxiv_id": "2611.40794", "question": "How can agents effectively maintain and reason about persistent associations between objects or events across long-term multimodal interactions?"}
+{"arxiv_id": "2604.27599", "question": "How can we design a recommendation reranking model that produces consistent rankings regardless of the order in which candidate items are presented?"}
+{"arxiv_id": "2611.26019", "question": "How can biases in historical image collections affect the accuracy and fairness of AI-driven search and retrieval systems?"}
+{"arxiv_id": "2606.00324", "question": "How can we improve the accuracy of semantic ID tokens in large language models by incorporating structured contextual representations?"}
+{"arxiv_id": "2612.03100", "question": "How can UAVs navigate toward target objects more effectively in changing adverse weather conditions?"}
+{"arxiv_id": "2611.41539", "question": "How do logit lens predictions change across a model's training history when exploring different checkpoints?"}
+{"arxiv_id": "2611.27607", "question": "How can small synthetic tasks be used to evaluate and compare the computational abilities of different language model architectures?"}
+{"arxiv_id": "2612.30006", "question": "How can video reasoning agents be trained to provide accurate answers within a strict time limit?"}
+{"arxiv_id": "2611.39514", "question": "How can local descriptors improve the accuracy of scene coordinate regression while maintaining efficient mapping?"}
+{"arxiv_id": "2612.01877", "question": "How can we model the evolution of political discourse over time to identify coherent narrative episodes and their underlying structures?"}

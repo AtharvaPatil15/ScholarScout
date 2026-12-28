@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ScholarScout: ask the research</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230f5c5c'/><text x='16' y='23' font-family='Georgia' font-size='20' text-anchor='middle' fill='%23faf9f5'>S</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="wordmark">ScholarScout</span>
+      <span class="corpus" id="corpus"></span>
+    </div>
+    <div class="actions">
+      <nav class="tabs" aria-label="Views">
+        <button type="button" class="tab" id="tab-ask" aria-current="page">Ask</button>
+        <button type="button" class="tab" id="tab-browse">Browse papers</button>
+      </nav>
+      <button type="button" class="button" id="new-chat">New chat</button>
+    </div>
+  </header>
+
+  <main id="ask-view" class="workspace empty">
+    <section class="conversation" aria-label="Conversation">
+      <div class="scroll" id="scroll">
+        <div class="column">
+          <div class="welcome" id="welcome">
+            <h1>Ask the research.</h1>
+            <p id="welcome-text">Answers come from arXiv papers, with the papers beside them.</p>
+            <div class="examples" id="examples"></div>
+          </div>
+          <div id="thread" aria-live="polite"></div>
+        </div>
+      </div>
+      <div class="composer">
+        <div class="column">
+          <div class="focus" id="focus" hidden>
+            <span class="focus-label">Asking about</span>
+            <span class="focus-title" id="focus-title"></span>
+            <button type="button" class="link" id="focus-clear">Ask all papers instead</button>
+          </div>
+          <form class="box" id="form">
+            <label class="sr-only" for="input">Your question</label>
+            <textarea id="input" rows="1" maxlength="1000" placeholder="Ask about the research…"></textarea>
+            <button type="submit" class="send" id="send">Send</button>
+          </form>
+          <p class="hint">Enter to send · Shift+Enter for a new line · Answers can be wrong, so check the papers</p>
+        </div>
+      </div>
+    </section>
+
+    <aside class="sources" id="sources" aria-label="Sources">
+      <div class="sources-head">
+        <h2>Sources</h2>
+        <span class="count" id="source-count"></span>
+        <button type="button" class="link close" id="sources-close">Close</button>
+      </div>
+      <ol class="cards" id="source-list"></ol>
+    </aside>
+  </main>
+
+  <main id="browse-view" class="browse" hidden>
+    <div class="browse-column">
+      <h1>Browse papers</h1>
+      <form class="box" id="search-form" role="search">
+        <label class="sr-only" for="search-input">Search the papers</label>
+        <input id="search-input" type="search" maxlength="300" placeholder="Search titles and abstracts, for example: diffusion models for video">
+        <button type="submit" class="send">Search</button>
+      </form>
+      <p class="browse-note" id="browse-note">Search finds papers by meaning and by words. No answer is written here.</p>
+      <ol class="cards" id="results"></ol>
+    </div>
+  </main>
+
+  <template id="card">
+    <li class="card">
+      <span class="badge"></span>
+      <div class="card-body">
+        <h3></h3>
+        <p class="authors"></p>
+        <p class="meta"><span class="date"></span> · <span class="category"></span></p>
+        <p class="abstract"></p>
+        <button type="button" class="link more" aria-expanded="false">More</button>
+        <div class="card-actions">
+          <a class="link open" target="_blank" rel="noopener noreferrer">Open on arXiv</a>
+          <button type="button" class="link about">Ask about this paper</button>
+        </div>
+      </div>
+    </li>
+  </template>
+</body>
+</html>

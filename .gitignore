@@ -26,3 +26,6 @@ vector_ids.json
 .idea/
 .DS_Store
 Thumbs.db
+# Local index and environment
+data/
+.venv/

@@ -1,0 +1,56 @@
+import io
+import json
+
+import pytest
+
+from scholarscout import models
+from scholarscout.evaluate import score
+
+
+def fake_server(monkeypatch, reply: bytes):
+    """Stand in for Ollama and record what was sent."""
+    sent = []
+
+    def urlopen(request, timeout):
+        sent.append(json.loads(request.data) if request.data else None)
+        return io.BytesIO(reply)
+
+    monkeypatch.setattr(models.urllib.request, "urlopen", urlopen)
+    return sent
+
+
+def test_chat_streams_the_reply_without_thinking(monkeypatch):
+    lines = [{"message": {"content": "Hel"}}, {"message": {"content": "lo"}}, {"done": True}]
+    sent = fake_server(monkeypatch, "\n".join(map(json.dumps, lines)).encode())
+    model = models.Ollama("http://localhost:11434", "chat", "nomic-embed-text")
+    assert "".join(model.chat([{"role": "user", "content": "hi"}])) == "Hello"
+    assert sent[0]["think"] is False
+
+
+def test_nomic_models_are_told_queries_from_documents(monkeypatch):
+    sent = fake_server(monkeypatch, b'{"embeddings": [[1.0]]}')
+    model = models.Ollama("http://localhost:11434", "chat", "nomic-embed-text")
+    model.embed(["x"], kind="query")
+    assert sent[0]["input"] == ["search_query: x"]
+
+
+def test_an_error_from_the_model_is_raised(monkeypatch):
+    fake_server(monkeypatch, b'{"error": "out of memory"}')
+    with pytest.raises(models.ModelError, match="out of memory"):
+        list(models.Ollama("http://localhost:11434", "chat", "e").chat([]))
+
+
+def test_a_stopped_server_is_explained(monkeypatch):
+    def refuse(request, timeout):
+        raise OSError("refused")
+
+    monkeypatch.setattr(models.urllib.request, "urlopen", refuse)
+    with pytest.raises(models.ModelError, match="Is it running"):
+        models.Ollama("http://localhost:1", "chat", "e").installed()
+
+
+def test_scores_count_the_rank_of_the_wanted_paper():
+    got = score([["a", "b"], ["b", "a"], ["c"]], ["a", "a", "a"])
+    assert got["top 1"] == pytest.approx(1 / 3)
+    assert got["top 5"] == pytest.approx(2 / 3)
+    assert got["mrr"] == pytest.approx(0.5)
