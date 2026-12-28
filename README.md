@@ -6,6 +6,12 @@ A Discord bot that answers research questions from a collection of arXiv papers.
 closest passages from Pinecone, has a local llama.cpp model answer from them, and links the papers
 it used.
 
+[![Watch the ScholarScout demo video](docs/media/demo-poster.jpg)](docs/media/demo.mp4?raw=true)
+
+**[Watch the demo video](docs/media/demo.mp4?raw=true).** Recorded from the real command line with a ten-paper sample and a local model; the wait for the model is shortened. The voice is computer-generated.
+
+![A short clip from the demo](docs/media/demo.gif)
+
 ## How it works
 
 ```mermaid
