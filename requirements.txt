@@ -3,7 +3,7 @@ discord.py>=2.3
 python-dotenv>=1.0
 pinecone>=5
 sentence-transformers>=3
-llama-cpp-python>=0.3
+llama-cpp-python>=0.3.38
 
 # Data pipeline
 pandas>=2
