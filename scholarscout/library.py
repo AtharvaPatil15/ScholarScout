@@ -30,7 +30,7 @@ CANDIDATES = 50  # taken from each ranking before merging
 RRF_K = 60  # reciprocal rank fusion: score = sum of 1 / (RRF_K + rank)
 MAX_CHARS = 6000  # of title and abstract sent to the embedding model
 EXACT_LIMIT = 100_000  # up to this many papers, compare every vector
-RESCORE = 4000  # candidates compared exactly in a large collection
+RESCORE = 12000  # candidates compared exactly in a large collection (about 1% of a million)
 COMMON = 0.05  # in a large collection, skip words found in more than this share of papers
 STOPWORDS = frozenset(
     "a an and any are as at be been by can could do does for from has have how i in into is it its"
