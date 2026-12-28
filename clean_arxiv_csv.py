@@ -34,7 +34,6 @@ except Exception:
 RE_CONTROL = re.compile(r"[\x00-\x1F\x7F]+")
 RE_TIMESTAMP = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b")
 RE_NUMERIC_LINE = re.compile(r"^\s*\d+\s*$", flags=re.MULTILINE)
-RE_BRACKET_NOISE = re.compile(r"\[.*?\]|\(.*?\)", flags=re.IGNORECASE | re.DOTALL)
 RE_MULTIPLE_WHITESPACE = re.compile(r"\s{2,}")
 RE_DOLLAR_INLINE = re.compile(r"\$(?:[^$\\]|\\.)*\$")
 RE_DOUBLE_DOLLAR = re.compile(r"\$\$(?:.|\n)*?\$\$")
@@ -86,18 +85,12 @@ def remove_timestamps_and_indices(text: str) -> str:
 
 
 def remove_bracket_stage_noises(text: str) -> str:
-    # remove bracketed noises if they match known patterns like [music], (applause)
+    """Drop [music]-style noise but keep real parentheticals such as "(LLMs)"."""
     def _bracket_filter(m):
-        inner = m.group(0)[1:-1].lower()
-        for w in NOISE_WORDS_IN_BRACKETS:
-            if w in inner:
-                return ' '
-        # otherwise keep it (return original) but most bracketed tokens are noise -> remove
-        return ' '
+        inner = m.group(0)[1:-1].strip().lower()
+        return ' ' if inner in NOISE_WORDS_IN_BRACKETS else m.group(0)
 
-    # aggressively remove common bracketed noises
-    t = re.sub(r"\[.*?\]|\(.*?\)", _bracket_filter, text, flags=re.DOTALL)
-    return t
+    return re.sub(r"\[[^\[\]]*\]|\([^()]*\)", _bracket_filter, text)
 
 
 def remove_control_chars(text: str) -> str:
@@ -183,6 +176,8 @@ def main(argv=None):
     copy_path = os.path.join(os.path.dirname(input_csv), base_copy)
     print('Making a safe copy:', copy_path)
     shutil.copy2(input_csv, copy_path)
+
+    os.makedirs(os.path.dirname(args.output) or '.', exist_ok=True)
 
     # 2) Read CSV
     print('Loading CSV (this may take a while for large files) ...')
@@ -364,7 +359,7 @@ def main(argv=None):
     print('\nQuick checks:')
     print('  text column exists and non-empty for all rows:', df_out['text'].str.strip().astype(bool).all())
     print('  sample saved for QA:', sample_n, 'rows')
-    print('\nDone. If you want, I can now help with chunking & embedding the cleaned CSV.')
+    print('\nDone.')
 
 
 if __name__ == '__main__':
