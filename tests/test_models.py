@@ -54,3 +54,13 @@ def test_scores_count_the_rank_of_the_wanted_paper():
     assert got["top 1"] == pytest.approx(1 / 3)
     assert got["top 5"] == pytest.approx(2 / 3)
     assert got["mrr"] == pytest.approx(0.5)
+
+
+def test_a_password_in_the_address_is_not_repeated(monkeypatch):
+    def refuse(request, timeout):
+        raise OSError("refused")
+
+    monkeypatch.setattr(models.urllib.request, "urlopen", refuse)
+    with pytest.raises(models.ModelError) as caught:
+        models.Ollama("http://me:hunter2@host:11434", "chat", "e").installed()
+    assert "hunter2" not in str(caught.value) and "http://host:11434" in str(caught.value)

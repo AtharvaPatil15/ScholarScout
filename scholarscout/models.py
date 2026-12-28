@@ -1,6 +1,7 @@
 """The language and embedding models. Ollama by default; llama.cpp for a GGUF file."""
 
 import json
+import re
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
@@ -29,7 +30,8 @@ class Ollama:
         except urllib.error.HTTPError as error:
             raise ModelError(f"Ollama refused the request: {error.read().decode()[:300]}") from error
         except OSError as error:
-            raise ModelError(f"Cannot reach Ollama at {self.url}. Is it running?") from error
+            where = re.sub(r"//[^/@]*@", "//", self.url)  # never repeat a password back
+            raise ModelError(f"Cannot reach Ollama at {where}. Is it running?") from error
 
     def installed(self) -> set[str]:
         with self._open("/api/tags", timeout=10) as response:

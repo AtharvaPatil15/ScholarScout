@@ -14,7 +14,6 @@ from collections.abc import Iterator
 import discord
 
 from .assistant import Assistant
-from .models import ModelError
 
 logger = logging.getLogger(__name__)
 LIMIT = 2000  # Discord's message length
@@ -100,8 +99,6 @@ def make_client(assistant: Assistant) -> discord.Client:
         try:
             async with one_at_a_time, message.channel.typing():
                 await relay(question[:1000] or "help", histories[message.channel.id], placeholder)
-        except ModelError as error:
-            await placeholder.edit(content=str(error))
         except Exception:
             logger.exception("Could not answer")
             await placeholder.edit(content=FAILED)

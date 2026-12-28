@@ -3,7 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from scholarscout.discord_bot import answer, extract_question, make_client, split_message
+from scholarscout.discord_bot import FAILED, answer, extract_question, make_client, split_message
+from scholarscout.models import ModelError
 
 
 @pytest.mark.parametrize(
@@ -63,3 +64,21 @@ def test_a_question_is_answered_in_one_message(assistant):
 
     sent = asyncio.run(scenario())
     assert len(sent) == 1 and sent[0].startswith("An answer [1].")
+
+
+def test_model_errors_are_not_posted_to_the_channel(assistant, model):
+    def broken(*args, **kwargs):
+        raise ModelError("Cannot reach Ollama at http://10.0.0.5:11434")
+
+    model.embed = broken
+
+    async def scenario():
+        client = make_client(assistant)
+        client._connection.user = SimpleNamespace(id=7)
+        channel = Channel()
+        channel.id = 1
+        author = SimpleNamespace(bot=False, id=5)
+        await client.on_message(SimpleNamespace(author=author, channel=channel, content="!ask federated"))
+        return channel.sent[0].content
+
+    assert asyncio.run(scenario()) == FAILED
