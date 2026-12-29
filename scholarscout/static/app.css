@@ -46,7 +46,7 @@ ol { margin: 0; padding: 0; list-style: none; }
 .wordmark { font: 600 20px/28px var(--serif); letter-spacing: -0.01em; }
 .corpus { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .actions, .tabs { display: flex; align-items: center; gap: 20px; }
-.tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 0 4px; color: var(--muted); font-weight: 500; font-size: 13px; white-space: nowrap; }
+.tab { min-width: 24px; background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 0 4px; color: var(--muted); font-weight: 500; font-size: 13px; white-space: nowrap; }
 .tab:hover { color: var(--ink); }
 .tab[aria-current="page"] { color: var(--teal-dark); border-bottom-color: var(--teal-dark); }
 .button { white-space: nowrap; }

@@ -2,9 +2,10 @@
 
 [![CI](https://github.com/AtharvaPatil15/ScholarScout/actions/workflows/ci.yml/badge.svg)](https://github.com/AtharvaPatil15/ScholarScout/actions/workflows/ci.yml)
 
-A research assistant you can talk to. Ask a question and it answers from 20,000 recent arXiv papers
-(AI, machine learning, language, vision, retrieval), cites them, and shows each paper beside the
-answer. It runs on your own computer, in the browser or in Discord.
+A research assistant you can talk to. Ask a question and it answers from arXiv papers, cites them, and
+shows each paper beside the answer. It runs on your own computer, in the browser or in Discord. A quick
+setup covers 20,000 recent AI papers; [the full collection](#the-full-collection) covers more than a
+million, and the video and numbers here come from 1.17 million.
 
 [![ScholarScout answering a question, with its sources beside it](docs/media/demo-poster.jpg)](docs/media/demo.mp4?raw=true)
 
@@ -72,9 +73,10 @@ blockchain and more), quantum physics, statistics, electrical engineering and qu
 .\start.ps1 build
 ```
 
-This is over a million papers: several hours to download and several more to index on a laptop GPU,
-and roughly 10 GB of disk. Both steps can be stopped and run again. To keep the data on another drive,
-set `PAPERS_CSV` and `DATA_DIR` in `.env`. `--sets` picks other arXiv subjects.
+This is about 1.38 million papers: a few hours to download, then about nine hours to index on an 8 GB
+laptop GPU (around 42 papers a second), and roughly 10 GB of disk. Both steps can be stopped and run
+again. To keep the data on another drive, set `PAPERS_CSV` and `DATA_DIR` in `.env`. `--sets` picks
+other arXiv subjects.
 
 ### Discord
 
@@ -103,21 +105,30 @@ flowchart LR
 
 Details and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## How good is the search?
+## How good is it?
 
-100 questions, each written by the local model from one randomly chosen abstract. The test is whether
-search returns that paper among 20,000:
+Measured on the full collection, 1,167,739 papers, on a laptop with an 8 GB graphics card.
+
+**Search.** 100 questions, each written by a local model from one abstract. The test is whether search
+returns that very paper:
 
 | Search | Top 1 | Top 5 | Top 10 | MRR |
 | --- | --- | --- | --- | --- |
-| Words only (BM25) | **78%** | 87% | **93%** | 0.82 |
-| Meaning only (embeddings) | 69% | 83% | 88% | 0.75 |
-| Both, merged (used) | 76% | **90%** | 92% | 0.82 |
+| Words only (BM25) | 42% | 58% | 64% | 0.48 |
+| Meaning only (embeddings) | 65% | 76% | 84% | 0.71 |
+| Both, merged (used) | **66%** | **80%** | **84%** | **0.72** |
 
-Merging helps most where it matters here, the top five, which is what the answer is written from.
-Word search alone does as well or better elsewhere, partly because questions written from an abstract
-tend to reuse its words; real questions are likely to be harder for it. This measures finding the
-paper, not the quality of the written answer. Reproduce it with `.\start.ps1 eval`.
+On a second set of 200 questions, the right paper was first 78% of the time and among the six the answer
+is written from 92.5% of the time. Reproduce the table with `.\start.ps1 eval`.
+
+**Answers.** A spot check of 40 of those questions: every answer cited its sources, 92% of sentences
+carried a citation, 90% of answers cited the paper the question came from, and no citation pointed at a
+paper that was not there. Ten unrelated questions were all turned down. This counts citations; it does
+not check that each sentence says what its paper says.
+
+**Speed.** Papers appear in under a second, the first words in about a second, and a full answer in 4 to
+6 seconds. A search over the whole collection takes under half a second. Searching arXiv live takes
+10 to 15 seconds.
 
 ## Test
 
@@ -132,8 +143,9 @@ quality of answers.
 ## Limitations
 
 - Only titles and abstracts are indexed, not full papers, so answers cannot go deeper than abstracts.
-- The collection is a snapshot of recent papers listed in cs.CL, cs.LG, cs.AI, cs.CV and cs.IR. Run
-  `.\start.ps1 collect --count 25000` and then `.\start.ps1 build` to add newer ones.
+- Neither collection updates itself. The quick one is recent papers listed in cs.CL, cs.LG, cs.AI, cs.CV
+  and cs.IR; run `.\start.ps1 collect --count 25000` and then `.\start.ps1 build` to add newer ones.
+  Mathematics and most of physics are in neither, though the live arXiv search reaches them.
 - A small local model can misread an abstract or cite the wrong number. Check the paper.
 - The Pinecone and llama.cpp options are tested with stand-ins or not at all, not against the real
   services.

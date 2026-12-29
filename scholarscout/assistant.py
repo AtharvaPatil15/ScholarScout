@@ -11,6 +11,11 @@ from .library import Library, Paper
 
 HISTORY_TURNS = 6
 TURN_CHARS = 1500  # of each earlier turn, so a long chat cannot crowd out the papers
+# The word search can put an unrelated paper in the list; one this far below the best is not cited.
+RELATED = 0.2
+# Live results are ranked on the start of each abstract: questions are embedded on the CPU, where
+# twenty whole abstracts take many seconds. The model still reads the whole abstract.
+RANK_CHARS = 700
 CITATION = re.compile(r" ?\[\d+(?:\s*,\s*\d+)*\]")
 GREETING = re.compile(r"^\s*(hi|hello|hey|namaste|good (morning|afternoon|evening))\b[\s!.,]*$", re.I)
 THANKS = re.compile(r"^\s*(thanks|thank you|thx|great|cool|ok|okay)\b[\s!.,]*$", re.I)
@@ -38,7 +43,7 @@ REWRITE = (
 
 
 class Assistant:
-    def __init__(self, library: Library, model, min_score: float = 0.65, top_k: int = 6, find=search_arxiv):
+    def __init__(self, library: Library, model, min_score: float = 0.5, top_k: int = 6, find=search_arxiv):
         self.find = find
         self.library = library
         self.model = model
@@ -95,8 +100,8 @@ class Assistant:
             question = self.standalone(message, history)
             vector = self.model.embed([question], kind="query")[0]
             papers = self.library.search(question, vector, self.top_k)
-            if not papers or max(p.score for p in papers) < self.min_score:
-                papers = []
+            best = max((p.score for p in papers), default=0.0)
+            papers = [p for p in papers if p.score >= best - RELATED] if best >= self.min_score else []
 
         if not papers:
             yield _token(
@@ -140,7 +145,7 @@ class Assistant:
         """arXiv matches words; keep the ones that are also about the question."""
         if not found:
             return []
-        vectors = np.asarray(self.model.embed([f"{p['title']}\n\n{p['abstract']}"[:6000] for p in found]))
+        vectors = np.asarray(self.model.embed([f"{p['title']}\n\n{p['abstract']}"[:RANK_CHARS] for p in found]))
         query = np.asarray(self.model.embed([question], kind="query")[0])
         scores = vectors @ query / np.clip(np.linalg.norm(vectors, axis=1) * np.linalg.norm(query), 1e-12, None)
         best = [i for i in np.argsort(scores)[::-1] if scores[i] >= self.min_score][: self.top_k]

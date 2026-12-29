@@ -23,6 +23,11 @@ def test_an_answer_comes_with_its_numbered_sources(assistant, model):
     assert "[1] Federated learning on phones (2024-01-01)" in prompt
 
 
+def test_papers_far_below_the_best_match_are_not_cited(assistant, model):
+    _, sources = run(assistant, "What is federated learning?")
+    assert [s["title"] for s in sources] == ["Federated learning on phones"]
+
+
 def test_nothing_relevant_means_no_answer_is_made_up(assistant, model):
     text, sources = run(assistant, "How do I bake bread?")
     assert "won't guess" in text and not sources and not model.calls

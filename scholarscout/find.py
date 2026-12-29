@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 from .collect import API, parse_feed
 from .library import STOPWORDS
 
-RESULTS = 25  # fetched, then ranked here by meaning
+RESULTS = 20  # fetched, then ranked here by meaning
 MAX_WORDS = 6
 ENOUGH = 5  # fewer matches for all the words together: ask again for any of them
 PAUSE_SECONDS = 3  # arXiv asks for no more than one request every three seconds

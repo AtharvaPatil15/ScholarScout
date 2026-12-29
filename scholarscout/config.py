@@ -48,6 +48,6 @@ def load() -> Settings:
         embed_gpu_layers=optional_int("EMBED_GPU_LAYERS"),
         gguf_path=env("LLM_MODEL_PATH"),
         vector_store=env("VECTOR_STORE", "local"),
-        min_score=float(env("MIN_SCORE", "0.65")),
+        min_score=float(env("MIN_SCORE", "0.5")),
         top_k=int(env("TOP_K", "6")),
     )
