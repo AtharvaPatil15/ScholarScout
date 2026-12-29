@@ -19,6 +19,8 @@ class Settings:
     ollama_url: str
     chat_model: str
     embed_model: str
+    chat_gpu_layers: int | None
+    embed_gpu_layers: int | None
     gguf_path: str
     vector_store: str
     min_score: float
@@ -32,15 +34,20 @@ def load() -> Settings:
     def env(name: str, default: str = "") -> str:
         return os.environ.get(name, "").strip() or default
 
+    def optional_int(name: str) -> int | None:
+        return int(env(name)) if env(name) else None
+
     data_dir = Path(env("DATA_DIR", str(ROOT / "data")))
     return Settings(
         data_dir=data_dir,
         csv_path=Path(env("PAPERS_CSV", str(ROOT / "scraped_data" / "arxiv_papers.csv"))),
-        ollama_url=env("OLLAMA_URL", "http://localhost:11434").rstrip("/"),
-        chat_model=env("OLLAMA_MODEL", "qwen3:8b"),
-        embed_model=env("EMBED_MODEL", "nomic-embed-text"),
+        ollama_url=env("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/"),
+        chat_model=env("OLLAMA_MODEL", "qwen3.5:9b"),
+        embed_model=env("EMBED_MODEL", "qwen3-embedding:0.6b"),
+        chat_gpu_layers=optional_int("CHAT_GPU_LAYERS"),
+        embed_gpu_layers=optional_int("EMBED_GPU_LAYERS"),
         gguf_path=env("LLM_MODEL_PATH"),
         vector_store=env("VECTOR_STORE", "local"),
-        min_score=float(env("MIN_SCORE", "0.63")),
+        min_score=float(env("MIN_SCORE", "0.5")),
         top_k=int(env("TOP_K", "6")),
     )

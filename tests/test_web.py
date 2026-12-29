@@ -23,7 +23,7 @@ def test_status_describes_the_collection(client):
 
 def test_chat_streams_sources_then_the_answer(client):
     got = events(client.post("/api/chat", json={"message": "federated learning"}))
-    assert [e["type"] for e in got] == ["sources", "token", "token", "done"]
+    assert [e["type"] for e in got] == ["sources", "token", "token", "offer", "done"]
 
 
 def test_search_lists_papers_without_the_model(client, model):
@@ -47,3 +47,23 @@ def test_a_stopped_model_is_explained(client, model):
 
 def test_other_host_names_are_refused(assistant):
     assert TestClient(create_app(assistant), base_url="http://evil.example").get("/api/status").status_code == 400
+
+
+def test_search_says_when_the_model_is_down(client, model):
+    def broken(*args, **kwargs):
+        raise ModelError("Cannot reach Ollama")
+
+    model.embed = broken
+    response = client.get("/api/search?q=vision")
+    assert response.status_code == 503 and "Cannot reach Ollama" in response.json()["detail"]
+
+
+def test_a_blank_question_is_refused(client):
+    assert client.post("/api/chat", json={"message": "   "}).status_code == 422
+
+
+def test_pages_are_locked_down_and_the_api_docs_are_off(client):
+    headers = client.get("/").headers
+    assert "default-src 'self'" in headers["content-security-policy"]
+    assert headers["x-content-type-options"] == "nosniff"
+    assert client.get("/docs").status_code == client.get("/openapi.json").status_code == 404

@@ -2,6 +2,7 @@
 
 import csv
 import logging
+import re
 import time
 import urllib.parse
 import urllib.request
@@ -60,7 +61,7 @@ def fetch_page(category: str, start: int) -> list[dict]:
 
 def paper_id(url: str) -> str:
     """The arXiv id without its version, so two versions count as one paper."""
-    return url.rsplit("/abs/", 1)[-1].split("v")[0]
+    return re.sub(r"v\d+$", "", url.rsplit("/abs/", 1)[-1])
 
 
 def unfinished(out: Path) -> Path:

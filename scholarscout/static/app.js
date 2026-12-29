@@ -47,7 +47,8 @@ function card(paper, number) {
     event.target.setAttribute("aria-expanded", String(open));
   });
   if (paper.url.startsWith("https://")) find(".open").href = paper.url;
-  find(".about").addEventListener("click", () => askAbout(paper));
+  if (paper.id) find(".about").addEventListener("click", () => askAbout(paper));
+  else find(".about").remove();
   return node;
 }
 
@@ -136,6 +137,86 @@ function render(target, text, sources) {
   target.replaceChildren(...blocks);
 }
 
+/* ---------- References and finding more ---------- */
+
+function shortAuthors(authors) {
+  const names = authors.split(",").map((name) => name.trim()).filter(Boolean);
+  return names.length > 2 ? `${names[0]} et al.` : names.join(" and ");
+}
+
+// The list at the end of an answer: the papers it cites, or all it was given if it cites none.
+function references(text, sources) {
+  const cited = new Set();
+  for (const match of text.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)) {
+    for (const part of match[1].split(",")) {
+      const number = Number(part);
+      if (number >= 1 && number <= sources.length) cited.add(number);
+    }
+  }
+  const numbers = cited.size ? [...cited].sort((a, b) => a - b) : sources.map((_, i) => i + 1);
+  const section = el("section", "references");
+  section.append(el("h3", "", cited.size ? "Sources" : "Papers consulted"));
+  const list = el("ol");
+  for (const number of numbers) {
+    const paper = sources[number - 1];
+    const item = el("li");
+    const chip = el("button", "cite", String(number));
+    chip.type = "button";
+    chip.setAttribute("aria-label", `Show source ${number}`);
+    chip.addEventListener("click", () => {
+      showSources(sources);
+      $("sources").classList.add("open");
+      highlight(number, chip);
+    });
+    const entry = el("span");
+    const title = el(paper.url.startsWith("https://") ? "a" : "span", "", paper.title);
+    if (title.tagName === "A") {
+      title.href = paper.url;
+      title.target = "_blank";
+      title.rel = "noopener";
+    }
+    const by = [shortAuthors(paper.authors), paper.published.slice(0, 4), `arXiv:${paper.arxiv_id}`];
+    entry.append(title, el("span", "by", by.filter(Boolean).join(" · ")));
+    item.append(chip, entry);
+    list.append(item);
+  }
+  section.append(list);
+  return section;
+}
+
+function elsewhere(query) {
+  const line = el("p", "note", "Search elsewhere: ");
+  const places = [
+    ["Google Scholar", "https://scholar.google.com/scholar?q="],
+    ["Semantic Scholar", "https://www.semanticscholar.org/search?q="],
+  ];
+  for (const [name, address] of places) {
+    const link = el("a", "link", name);
+    link.href = address + encodeURIComponent(query);
+    link.target = "_blank";
+    link.rel = "noopener";
+    line.append(link, " ");
+  }
+  return line;
+}
+
+function findOnArxiv(query) {
+  ask(`Find papers on arXiv: ${query}`, null, query, true);
+}
+
+// Shown when the collection had nothing.
+function offerBox(offer) {
+  const box = el("div", "offer");
+  if (!offer.searched) {
+    const button = el("button", "button primary", "Find research papers on arXiv");
+    button.type = "button";
+    button.addEventListener("click", () => findOnArxiv(offer.query));
+    box.append(button, el("p", "note", "Searches arxiv.org live. Your question is sent there."));
+  }
+  box.append(elsewhere(offer.query));
+  return box;
+}
+
 /* ---------- Asking ---------- */
 
 const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth"];
@@ -149,7 +230,7 @@ function referenced(question) {
   const match = question.match(PAPER_REFERENCE);
   const number = match ? Number(match[1] || match[3]) || ORDINALS.indexOf(match[2].toLowerCase()) + 1 : 0;
   const paper = shownSources && shownSources[number - 1];
-  return paper ? { paper, sent: question.replace(PAPER_REFERENCE, "this paper") } : null;
+  return paper && paper.id ? { paper, sent: question.replace(PAPER_REFERENCE, "this paper") } : null;
 }
 
 async function* events(response) {
@@ -175,7 +256,7 @@ function followToEnd() {
   return scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80;
 }
 
-async function ask(question, paper = focused, sent = question) {
+async function ask(question, paper = focused, sent = question, live = false) {
   if (running) return;
   running = new AbortController();
   setBusy(true);
@@ -186,7 +267,8 @@ async function ask(question, paper = focused, sent = question) {
   user.append(el("p", "", question));
   const answer = el("article", "answer");
   const body = el("div");
-  const status = el("p", "status", paper ? "Reading the paper" : `Searching ${paperCount} papers`);
+  const searching = live ? "Searching arXiv" : `Searching ${paperCount} papers`;
+  const status = el("p", "status", paper ? "Reading the paper" : searching);
   answer.append(body, status);
   $("thread").append(user, answer);
   user.scrollIntoView({ block: "start" });
@@ -194,12 +276,13 @@ async function ask(question, paper = focused, sent = question) {
   let text = "";
   let sources = null;
   let failure = "";
+  let offer = null;
   let finished = false;
   try {
     const response = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: sent, history: history.slice(-6), paper_id: paper ? paper.id : null }),
+      body: JSON.stringify({ message: sent, history: live ? [] : history.slice(-6), paper_id: paper ? paper.id : null, live }),
       signal: running.signal,
     });
     if (!response.ok) throw new Error(`The server answered ${response.status}.`);
@@ -213,6 +296,8 @@ async function ask(question, paper = focused, sent = question) {
         status.remove();
         text += event.text;
         render(body, text, sources);
+      } else if (event.type === "offer") {
+        offer = event;
       } else if (event.type === "error") {
         failure = event.text;
       } else if (event.type === "done") {
@@ -237,7 +322,7 @@ async function ask(question, paper = focused, sent = question) {
     retry.addEventListener("click", () => {
       user.remove();
       answer.remove();
-      ask(question, paper, sent);
+      ask(question, paper, sent, live);
     });
     box.append(retry);
     answer.append(box);
@@ -247,6 +332,7 @@ async function ask(question, paper = focused, sent = question) {
   const asked = paper ? `About the paper "${paper.title}": ${sent}` : question;
   history.push({ role: "user", content: asked }, { role: "assistant", content: text.slice(0, 7900) });
   history = history.slice(-6);
+  if (offer && offer.refused) answer.append(offerBox(offer));
   if (sources) {
     const open = el("button", "button show-sources", `Sources (${sources.length})`);
     open.type = "button";
@@ -261,7 +347,14 @@ async function ask(question, paper = focused, sent = question) {
       chip.addEventListener("click", () => ask(suggestion));
       followups.append(chip);
     }
-    answer.append(open, followups);
+    if (offer && !offer.refused) {
+      const chip = el("button", "button", "Find more on arXiv");
+      chip.type = "button";
+      chip.title = "Searches arxiv.org live. Your question is sent there.";
+      chip.addEventListener("click", () => findOnArxiv(offer.query));
+      followups.append(chip);
+    }
+    answer.append(references(text, sources), open, followups);
   }
 }
 

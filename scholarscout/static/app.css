@@ -46,7 +46,7 @@ ol { margin: 0; padding: 0; list-style: none; }
 .wordmark { font: 600 20px/28px var(--serif); letter-spacing: -0.01em; }
 .corpus { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .actions, .tabs { display: flex; align-items: center; gap: 20px; }
-.tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 0 4px; color: var(--muted); font-weight: 500; font-size: 13px; white-space: nowrap; }
+.tab { min-width: 24px; background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 0 4px; color: var(--muted); font-weight: 500; font-size: 13px; white-space: nowrap; }
 .tab:hover { color: var(--ink); }
 .tab[aria-current="page"] { color: var(--teal-dark); border-bottom-color: var(--teal-dark); }
 .button { white-space: nowrap; }
@@ -84,6 +84,16 @@ ol { margin: 0; padding: 0; list-style: none; }
 .followups { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .followups .button { color: var(--muted); }
 .show-sources { display: none; }
+.references { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; line-height: 20px; }
+.references h3 { margin-bottom: 8px; font-size: 14px; }
+.references li { display: flex; gap: 8px; align-items: baseline; margin-bottom: 8px; }
+.references a { color: var(--teal-dark); text-decoration: none; }
+.references a:hover { text-decoration: underline; }
+.references .by { display: block; color: var(--muted); font-size: 12px; }
+.offer { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
+.offer .primary { background: var(--teal); border-color: var(--teal); color: var(--paper); }
+.offer .primary:hover { background: var(--teal-dark); }
+.offer .link { margin-left: 8px; }
 
 .composer { border-top: 1px solid var(--line); padding: 16px 40px 12px; }
 .box { display: flex; align-items: flex-end; gap: 12px; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; background: var(--paper); }
@@ -143,3 +153,8 @@ ol { margin: 0; padding: 0; list-style: none; }
   .show-sources { display: inline-block; }
   .browse { padding: 20px 16px; }
 }
+
+/* Every control is at least 24px tall, so it is easy to tap. */
+.cite { min-height: 24px; }
+.link { display: inline-block; min-height: 24px; }
+.references a { display: inline-block; padding: 2px 0; }

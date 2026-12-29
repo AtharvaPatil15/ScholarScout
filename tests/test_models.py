@@ -34,6 +34,26 @@ def test_nomic_models_are_told_queries_from_documents(monkeypatch):
     assert sent[0]["input"] == ["search_query: x"]
 
 
+def test_qwen_embeddings_are_told_the_task_only_for_questions_and_cut_short(monkeypatch):
+    sent = fake_server(monkeypatch, b'{"embeddings": [[1.0]]}')
+    model = models.Ollama("http://localhost:11434", "chat", "qwen3-embedding:0.6b")
+    model.embed(["graphs"], kind="query")
+    model.embed(["A title"])
+    assert sent[0]["input"][0].endswith("Query: graphs")
+    assert sent[1]["input"] == ["A title"]
+    assert sent[0]["dimensions"] == sent[1]["dimensions"] == 512
+    assert "num_gpu" not in sent[0]["options"]
+
+
+def test_the_gpu_layers_can_be_chosen_for_each_model(monkeypatch):
+    sent = fake_server(monkeypatch, b'{"embeddings": [[1.0]], "done": true}')
+    model = models.Ollama("http://localhost:11434", "chat", "qwen3-embedding", chat_gpu_layers=99, embed_gpu_layers=0)
+    list(model.chat([]))
+    model.embed(["x"])
+    assert sent[0]["options"]["num_gpu"] == 99
+    assert sent[1]["options"]["num_gpu"] == 0
+
+
 def test_an_error_from_the_model_is_raised(monkeypatch):
     fake_server(monkeypatch, b'{"error": "out of memory"}')
     with pytest.raises(models.ModelError, match="out of memory"):
@@ -64,3 +84,12 @@ def test_a_password_in_the_address_is_not_repeated(monkeypatch):
     with pytest.raises(models.ModelError) as caught:
         models.Ollama("http://me:hunter2@host:11434", "chat", "e").installed()
     assert "hunter2" not in str(caught.value) and "http://host:11434" in str(caught.value)
+
+
+def test_localhost_is_not_left_to_be_tried_over_ipv6_first():
+    def url(address):
+        return models.Ollama(address, "chat", "embed").url
+
+    assert url("http://localhost:11434") == "http://127.0.0.1:11434"
+    assert url("http://me:secret@localhost:11434") == "http://me:secret@127.0.0.1:11434"
+    assert url("http://localhost.example.com") == "http://localhost.example.com"
