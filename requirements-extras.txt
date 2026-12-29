@@ -3,7 +3,7 @@ discord.py>=2.3            # python -m scholarscout discord
 pinecone>=5                # VECTOR_STORE=pinecone
 llama-cpp-python>=0.3      # LLM_MODEL_PATH (a GGUF file instead of an Ollama chat model)
 pandas>=2                  # python -m scholarscout.clean
-beautifulsoup4>=4.12
+beautifulsoup4>=4.15.0
 lxml>=5
 langdetect>=1.0.9
 tqdm>=4.66
