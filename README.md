@@ -9,7 +9,7 @@ million, and the video and numbers here come from 1.17 million.
 
 [![ScholarScout answering a question, with its sources beside it](docs/media/demo-poster.jpg)](docs/media/demo.mp4?raw=true)
 
-**[Watch the demo video](docs/media/demo.mp4?raw=true).** Recorded from the running app; waits for the model are shortened and the voice is computer-generated.
+**[Watch the demo video](docs/media/demo.mp4?raw=true).** App screens are recorded from the running app; waits for the model are shortened, the opening is drawn in 3D and the voice is computer-generated.
 
 ## What it does
 
